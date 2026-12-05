@@ -1,0 +1,845 @@
+'use client';
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import type { BulkEmailRecipient } from '@/lib/analytics';
+import { INITIAL_BUILDX_STATE } from '@/lib/seedData';
+import type {
+  AccountStatus,
+  BuildXState,
+  Department,
+  MailMessage,
+  MailRecipientRef,
+  PlatformSettings,
+  Principal,
+  ProjectStatus,
+  RoleId,
+  Student,
+} from '@/types/buildx';
+
+export type PagePaletteKey =
+  | 'dashboard'
+  | 'students'
+  | 'departments'
+  | 'principals'
+  | 'projects'
+  | 'reports'
+  | 'logs'
+  | 'email'
+  | 'settings';
+
+export function getPageKeyFromRoute(route: string): PagePaletteKey {
+  if (route === '/students') return 'students';
+  if (route === '/departments') return 'departments';
+  if (route === '/principals') return 'principals';
+  if (route === '/projects' || route.startsWith('/projects/')) return 'projects';
+  if (route === '/reports') return 'reports';
+  if (route === '/logs') return 'logs';
+  if (route === '/email') return 'email';
+  if (route === '/settings') return 'settings';
+  return 'dashboard';
+}
+
+export interface ToastMessage {
+  id: string;
+  message: string;
+  variant: 'success' | 'info' | 'warning' | 'error';
+}
+
+interface ApiStateResponse {
+  state?: BuildXState;
+  error?: string;
+  errors?: Record<string, string>;
+  signedOut?: boolean;
+  platformName?: string;
+  hasCustomPassword?: boolean;
+  deliveryNote?: string;
+  recipientsCount?: number;
+  message?: string | MailMessage;
+  draft?: MailMessage;
+}
+
+interface BuildXContextValue {
+  state: BuildXState;
+  route: string;
+  activePageKey: PagePaletteKey;
+  navigate: (path: string) => void;
+  showToast: (message: string, variant?: ToastMessage['variant']) => void;
+  commandPaletteOpen: boolean;
+  setCommandPaletteOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  docsModalOpen: boolean;
+  setDocsModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  mobileNavOpen: boolean;
+  setMobileNavOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  pendingCreateModal: 'student' | null;
+  setPendingCreateModal: React.Dispatch<React.SetStateAction<'student' | null>>;
+  refreshState: () => Promise<void>;
+  // Student operations
+  addStudent: (input: Omit<Student, 'id' | 'joinedDate' | 'projectsCount'>) => Promise<boolean>;
+  updateStudent: (id: string, patch: Partial<Student>) => Promise<boolean>;
+  setStudentStatus: (id: string, status: AccountStatus) => Promise<boolean>;
+  bulkUpdateStudentStatus: (ids: string[], status: AccountStatus) => Promise<boolean>;
+  deleteStudents: (ids: string[]) => Promise<boolean>;
+  // Department operations
+  addDepartment: (input: Omit<Department, 'id'>) => Promise<boolean>;
+  updateDepartment: (id: string, patch: Partial<Department>) => Promise<boolean>;
+  assignHod: (id: string, hodName: string, hodEmail: string) => Promise<boolean>;
+  toggleDepartmentStatus: (id: string) => Promise<boolean>;
+  // Principal operations
+  addPrincipal: (input: Omit<Principal, 'id' | 'joinedDate'>) => Promise<boolean>;
+  updatePrincipal: (id: string, patch: Partial<Principal>) => Promise<boolean>;
+  togglePrincipalActive: (id: string) => Promise<boolean>;
+  sendPrincipalPasswordReset: (id: string, email: string) => Promise<boolean>;
+  deletePrincipal: (id: string) => Promise<boolean>;
+  // Project operations
+  updateProjectStatus: (id: string, status: ProjectStatus, note?: string) => Promise<boolean>;
+  addProjectComment: (projectId: string, text: string) => Promise<boolean>;
+  // Settings & Email
+  updateSettings: <K extends keyof PlatformSettings>(
+    section: K,
+    data: PlatformSettings[K],
+    label: string,
+  ) => Promise<boolean>;
+  sendBulkEmail: (input: {
+    subject: string;
+    body: string;
+    audienceSummary: string;
+    recipients: BulkEmailRecipient[];
+    invalidEmails?: string[];
+  }) => Promise<boolean>;
+  testSmtpSettings: (config: PlatformSettings['email']) => Promise<boolean>;
+  mutateMail: (
+    id: string,
+    action:
+      | 'mark_read'
+      | 'mark_unread'
+      | 'toggle_star'
+      | 'move_to_trash'
+      | 'restore'
+      | 'delete_forever',
+  ) => Promise<boolean>;
+  bulkMutateMail: (
+    ids: string[],
+    action:
+      | 'mark_read'
+      | 'mark_unread'
+      | 'star'
+      | 'unstar'
+      | 'move_to_trash'
+      | 'restore'
+      | 'delete_forever'
+      | 'empty_trash',
+  ) => Promise<boolean>;
+  sendMailCompose: (input: {
+    draftId?: string;
+    to: MailRecipientRef[];
+    invalidEmails?: string[];
+    subject: string;
+    body: string;
+    inReplyToId?: string;
+    category?: string;
+    projectCode?: string;
+  }) => Promise<{ ok: boolean; message?: MailMessage; errors?: Record<string, string> }>;
+  saveMailDraft: (input: {
+    draftId?: string;
+    to: MailRecipientRef[];
+    invalidEmails?: string[];
+    subject: string;
+    body: string;
+    projectCode?: string;
+  }) => Promise<{ ok: boolean; draft?: MailMessage; errors?: Record<string, string> }>;
+  markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  setActiveRolePreview: (roleId: RoleId) => Promise<void>;
+  resetWorkspaceData: () => Promise<void>;
+  isSignedOut: boolean;
+  signOut: () => Promise<void>;
+  resumeSession: (password?: string) => Promise<{ ok: boolean; error?: string }>;
+  changePassword: (newPassword: string, confirmPassword: string) => Promise<boolean>;
+}
+
+const BuildXContext = createContext<BuildXContextValue | null>(null);
+
+function normalizeRoute(pathname: string | null): string {
+  if (!pathname || pathname === '/') return '/';
+  return pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname;
+}
+
+export function BuildXProvider({
+  initialState,
+  initialSignedOut = false,
+  children,
+}: {
+  initialState?: BuildXState;
+  initialSignedOut?: boolean;
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const route = normalizeRoute(pathname);
+  const [state, setState] = useState<BuildXState>(initialState ?? INITIAL_BUILDX_STATE);
+  const [isSignedOut, setIsSignedOut] = useState<boolean>(initialSignedOut);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [docsModalOpen, setDocsModalOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [pendingCreateModal, setPendingCreateModal] = useState<'student' | null>(null);
+
+  const activePageKey = useMemo(() => getPageKeyFromRoute(route), [route]);
+
+  const showToast = useCallback(
+    (message: string, variant: ToastMessage['variant'] = 'success') => {
+      if (variant === 'error') toast.error(message);
+      else if (variant === 'warning') toast.warning(message);
+      else if (variant === 'info') toast.info(message);
+      else toast.success(message);
+    },
+    [],
+  );
+
+  const navigate = useCallback(
+    (path: string) => {
+      const normalized = normalizeRoute(path);
+      setMobileNavOpen(false);
+      router.push(normalized);
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-page', activePageKey);
+  }, [activePageKey]);
+
+  useEffect(() => {
+    const routeTitles: Record<string, string> = {
+      '/': `${state.settings.general.platformName} Admin Console`,
+      '/students': `Students & Accounts · ${state.settings.general.platformName} Admin`,
+      '/departments': `Departments & HODs · ${state.settings.general.platformName} Admin`,
+      '/principals': `Principal Accounts · ${state.settings.general.platformName} Admin`,
+      '/projects': `Project Approvals · ${state.settings.general.platformName} Admin`,
+      '/reports': `Reports & Analytics · ${state.settings.general.platformName} Admin`,
+      '/logs': `Audit Logs · ${state.settings.general.platformName} Admin`,
+      '/email': `Email Management · ${state.settings.general.platformName} Admin`,
+      '/settings': `Platform Settings · ${state.settings.general.platformName} Admin`,
+    };
+    document.title = route.startsWith('/projects/')
+      ? `Project Review · ${state.settings.general.platformName} Admin`
+      : routeTitles[route] ?? `${state.settings.general.platformName} Admin Console`;
+  }, [route, state.settings.general.platformName]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const refreshState = useCallback(async () => {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    const data = (await res.json()) as ApiStateResponse;
+    if (data.signedOut) {
+      setIsSignedOut(true);
+      return;
+    }
+    if (data.state) {
+      setIsSignedOut(false);
+      setState(data.state);
+    }
+  }, []);
+
+  const mutateApi = useCallback(
+    async (
+      url: string,
+      method: 'POST' | 'PATCH' | 'DELETE',
+      body?: unknown,
+    ): Promise<ApiStateResponse | null> => {
+      try {
+        const res = await fetch(url, {
+          method,
+          headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+        const data = (await res.json()) as ApiStateResponse;
+        if (!res.ok) {
+          if (res.status === 401) {
+            setIsSignedOut(true);
+          }
+          const firstFieldErr = data.errors ? Object.values(data.errors)[0] : undefined;
+          showToast(data.error ?? firstFieldErr ?? 'Operation failed.', 'error');
+          return null;
+        }
+        if (data.state) {
+          setState(data.state);
+        }
+        return data;
+      } catch {
+        showToast('Network error communicating with Next.js backend.', 'error');
+        return null;
+      }
+    },
+    [showToast],
+  );
+
+  const addStudent = useCallback(
+    async (input: Omit<Student, 'id' | 'joinedDate' | 'projectsCount'>) => {
+      const data = await mutateApi('/api/students', 'POST', input);
+      if (!data) return false;
+      showToast(`Student ${input.name} added to ${input.departmentCode}.`);
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const updateStudent = useCallback(
+    async (id: string, patch: Partial<Student>) => {
+      const data = await mutateApi(`/api/students/${encodeURIComponent(id)}`, 'PATCH', patch);
+      if (!data) return false;
+      showToast('Student account updated.');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const setStudentStatus = useCallback(
+    async (id: string, status: AccountStatus) => {
+      const data = await mutateApi(`/api/students/${encodeURIComponent(id)}`, 'PATCH', {
+        status,
+      });
+      if (!data) return false;
+      showToast(`Account status changed to ${status}.`);
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const bulkUpdateStudentStatus = useCallback(
+    async (ids: string[], status: AccountStatus) => {
+      const data = await mutateApi('/api/students/bulk', 'POST', {
+        ids,
+        action: 'status',
+        status,
+      });
+      if (!data) return false;
+      showToast(`Updated ${ids.length} student account(s) to ${status}.`);
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const deleteStudents = useCallback(
+    async (ids: string[]) => {
+      const data = await mutateApi('/api/students/bulk', 'POST', {
+        ids,
+        action: 'delete',
+      });
+      if (!data) return false;
+      showToast(`Removed ${ids.length} student account(s).`, 'info');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const addDepartment = useCallback(
+    async (input: Omit<Department, 'id'>) => {
+      const data = await mutateApi('/api/departments', 'POST', input);
+      if (!data) return false;
+      showToast(`Department ${input.name} created.`);
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const updateDepartment = useCallback(
+    async (id: string, patch: Partial<Department>) => {
+      const data = await mutateApi(`/api/departments/${encodeURIComponent(id)}`, 'PATCH', {
+        mode: 'patch',
+        patch,
+      });
+      if (!data) return false;
+      showToast('Department details saved.');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const assignHod = useCallback(
+    async (id: string, hodName: string, hodEmail: string) => {
+      const data = await mutateApi(`/api/departments/${encodeURIComponent(id)}`, 'PATCH', {
+        mode: 'assign_hod',
+        hodName,
+        hodEmail,
+      });
+      if (!data) return false;
+      showToast(`Assigned ${hodName} as Head of Department.`);
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const toggleDepartmentStatus = useCallback(
+    async (id: string) => {
+      const data = await mutateApi(`/api/departments/${encodeURIComponent(id)}`, 'PATCH', {
+        mode: 'toggle_status',
+      });
+      if (!data) return false;
+      showToast('Department status updated.');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const addPrincipal = useCallback(
+    async (input: Omit<Principal, 'id' | 'joinedDate'>) => {
+      const data = await mutateApi('/api/principals', 'POST', input);
+      if (!data) return false;
+      showToast(`Principal account provisioned for ${input.name}.`);
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const updatePrincipal = useCallback(
+    async (id: string, patch: Partial<Principal>) => {
+      const data = await mutateApi(`/api/principals/${encodeURIComponent(id)}`, 'PATCH', {
+        mode: 'patch',
+        patch,
+      });
+      if (!data) return false;
+      showToast('Principal account updated.');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const togglePrincipalActive = useCallback(
+    async (id: string) => {
+      const data = await mutateApi(`/api/principals/${encodeURIComponent(id)}`, 'PATCH', {
+        mode: 'toggle_active',
+      });
+      if (!data) return false;
+      showToast('Principal access updated.');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const sendPrincipalPasswordReset = useCallback(
+    async (id: string, email: string) => {
+      const data = await mutateApi(`/api/principals/${encodeURIComponent(id)}`, 'PATCH', {
+        mode: 'password_reset',
+      });
+      if (!data) return false;
+      showToast(`Password reset link sent to ${email}.`, 'info');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const deletePrincipal = useCallback(
+    async (id: string) => {
+      const data = await mutateApi(`/api/principals/${encodeURIComponent(id)}`, 'DELETE');
+      if (!data) return false;
+      showToast('Principal account removed.', 'info');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const updateProjectStatus = useCallback(
+    async (id: string, status: ProjectStatus, note?: string) => {
+      const data = await mutateApi(`/api/projects/${encodeURIComponent(id)}/decision`, 'POST', {
+        status,
+        note,
+      });
+      if (!data) return false;
+      const count = data.recipientsCount ?? 0;
+      showToast(
+        count > 0
+          ? `Project updated to ${status} and emailed ${count} recipient(s).`
+          : `Project marked as ${status}.`,
+      );
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const addProjectComment = useCallback(
+    async (projectId: string, text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return false;
+      const data = await mutateApi(
+        `/api/projects/${encodeURIComponent(projectId)}/comments`,
+        'POST',
+        { text: trimmed },
+      );
+      if (!data) return false;
+      showToast('Review comment posted.');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const updateSettings = useCallback(
+    async <K extends keyof PlatformSettings>(
+      section: K,
+      data: PlatformSettings[K],
+      label: string,
+    ) => {
+      const res = await mutateApi('/api/settings', 'PATCH', { section, data, label });
+      if (!res) return false;
+      showToast(`${label} saved.`);
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const sendBulkEmail = useCallback(
+    async (input: {
+      subject: string;
+      body: string;
+      audienceSummary: string;
+      recipients: BulkEmailRecipient[];
+      invalidEmails?: string[];
+    }) => {
+      const data = await mutateApi('/api/email/send', 'POST', input);
+      if (!data) return false;
+      showToast(
+        `Formal email "${input.subject.trim()}" dispatched to ${input.recipients.length} recipient(s).`,
+      );
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const testSmtpSettings = useCallback(
+    async (config: PlatformSettings['email']) => {
+      const data = await mutateApi('/api/email/test', 'POST', config);
+      if (!data) return false;
+      const toastText =
+        typeof data.message === 'string' ? data.message : 'Test email dispatched.';
+      showToast(toastText, 'info');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const mutateMail = useCallback(
+    async (
+      id: string,
+      action:
+        | 'mark_read'
+        | 'mark_unread'
+        | 'toggle_star'
+        | 'move_to_trash'
+        | 'restore'
+        | 'delete_forever',
+    ) => {
+      const data = await mutateApi(`/api/mail/${encodeURIComponent(id)}`, 'PATCH', {
+        action,
+      });
+      if (!data) return false;
+      if (action === 'move_to_trash') showToast('Moved message to Trash.', 'info');
+      else if (action === 'restore') showToast('Message restored.', 'success');
+      else if (action === 'delete_forever') showToast('Message permanently deleted.', 'info');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const bulkMutateMail = useCallback(
+    async (
+      ids: string[],
+      action:
+        | 'mark_read'
+        | 'mark_unread'
+        | 'star'
+        | 'unstar'
+        | 'move_to_trash'
+        | 'restore'
+        | 'delete_forever'
+        | 'empty_trash',
+    ) => {
+      const data = await mutateApi('/api/mail/bulk', 'POST', { ids, action });
+      if (!data) return false;
+      const labels: Record<typeof action, string> = {
+        mark_read: `Marked ${ids.length} message(s) as read.`,
+        mark_unread: `Marked ${ids.length} message(s) as unread.`,
+        star: `Starred ${ids.length} message(s).`,
+        unstar: `Removed star from ${ids.length} message(s).`,
+        move_to_trash: `Moved ${ids.length} message(s) to Trash.`,
+        restore: `Restored ${ids.length} message(s).`,
+        delete_forever: `Permanently deleted ${ids.length} message(s).`,
+        empty_trash: 'Emptied Trash folder.',
+      };
+      showToast(labels[action], action === 'empty_trash' || action === 'delete_forever' ? 'info' : 'success');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const sendMailCompose = useCallback(
+    async (input: {
+      draftId?: string;
+      to: MailRecipientRef[];
+      invalidEmails?: string[];
+      subject: string;
+      body: string;
+      inReplyToId?: string;
+      category?: string;
+      projectCode?: string;
+    }): Promise<{ ok: boolean; message?: MailMessage; errors?: Record<string, string> }> => {
+      try {
+        const res = await fetch('/api/mail/compose', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'send', ...input }),
+        });
+        const data = (await res.json()) as ApiStateResponse;
+        if (!res.ok) {
+          if (res.status === 401) setIsSignedOut(true);
+          const firstErr = data.errors ? Object.values(data.errors)[0] : undefined;
+          showToast(data.error ?? firstErr ?? 'Failed to send email.', 'error');
+          return { ok: false, errors: data.errors };
+        }
+        if (data.state) setState(data.state);
+        showToast(
+          `Email "${input.subject.trim()}" sent to ${input.to.length} recipient(s).`,
+        );
+        return {
+          ok: true,
+          message: typeof data.message === 'object' ? data.message : undefined,
+        };
+      } catch {
+        showToast('Network error sending email.', 'error');
+        return { ok: false };
+      }
+    },
+    [showToast],
+  );
+
+  const saveMailDraft = useCallback(
+    async (input: {
+      draftId?: string;
+      to: MailRecipientRef[];
+      invalidEmails?: string[];
+      subject: string;
+      body: string;
+      projectCode?: string;
+    }): Promise<{ ok: boolean; draft?: MailMessage; errors?: Record<string, string> }> => {
+      try {
+        const res = await fetch('/api/mail/compose', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'save_draft', ...input }),
+        });
+        const data = (await res.json()) as ApiStateResponse;
+        if (!res.ok) {
+          if (res.status === 401) setIsSignedOut(true);
+          const firstErr = data.errors ? Object.values(data.errors)[0] : undefined;
+          showToast(data.error ?? firstErr ?? 'Failed to save draft.', 'error');
+          return { ok: false, errors: data.errors };
+        }
+        if (data.state) setState(data.state);
+        showToast('Draft saved to Mailbox.', 'info');
+        return { ok: true, draft: data.draft };
+      } catch {
+        showToast('Network error saving draft.', 'error');
+        return { ok: false };
+      }
+    },
+    [showToast],
+  );
+
+  const markNotificationRead = useCallback(
+    async (id: string) => {
+      await mutateApi('/api/notifications/read', 'POST', { id });
+    },
+    [mutateApi],
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    const data = await mutateApi('/api/notifications/read', 'POST', {});
+    if (data) {
+      showToast('All notifications marked as read.', 'info');
+    }
+  }, [mutateApi, showToast]);
+
+  const setActiveRolePreview = useCallback(
+    async (roleId: RoleId) => {
+      const data = await mutateApi('/api/auth/role-preview', 'POST', { roleId });
+      if (data) {
+        showToast(`Switched workspace view to ${roleId.replace('_', ' ')} permissions.`, 'info');
+      }
+    },
+    [mutateApi, showToast],
+  );
+
+  const resetWorkspaceData = useCallback(async () => {
+    const data = await mutateApi('/api/state/reset', 'POST', {});
+    if (data) {
+      showToast('Workspace reset to default institutional dataset.', 'info');
+    }
+  }, [mutateApi, showToast]);
+
+  const signOut = useCallback(async () => {
+    const data = await mutateApi('/api/auth/signout', 'POST', {});
+    if (data) {
+      setIsSignedOut(true);
+      showToast('Signed out successfully.', 'info');
+    }
+  }, [mutateApi, showToast]);
+
+  const resumeSession = useCallback(
+    async (password?: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch('/api/auth/signin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password }),
+        });
+        const data = (await res.json()) as ApiStateResponse;
+        if (!res.ok) {
+          const err = data.error ?? 'Sign in failed.';
+          showToast(err, 'error');
+          return { ok: false, error: err };
+        }
+        if (data.state) {
+          setState(data.state);
+        }
+        setIsSignedOut(false);
+        showToast('Welcome back, Surya.');
+        return { ok: true };
+      } catch {
+        const err = 'Unable to sign in right now.';
+        showToast(err, 'error');
+        return { ok: false, error: err };
+      }
+    },
+    [showToast],
+  );
+
+  const changePassword = useCallback(
+    async (newPassword: string, confirmPassword: string) => {
+      const data = await mutateApi('/api/auth/password', 'POST', {
+        newPassword,
+        confirmPassword,
+      });
+      if (!data) return false;
+      showToast('Password changed and hashed securely.');
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const value = useMemo<BuildXContextValue>(
+    () => ({
+      state,
+      route,
+      activePageKey,
+      navigate,
+      showToast,
+      commandPaletteOpen,
+      setCommandPaletteOpen,
+      docsModalOpen,
+      setDocsModalOpen,
+      mobileNavOpen,
+      setMobileNavOpen,
+      pendingCreateModal,
+      setPendingCreateModal,
+      refreshState,
+      addStudent,
+      updateStudent,
+      setStudentStatus,
+      bulkUpdateStudentStatus,
+      deleteStudents,
+      addDepartment,
+      updateDepartment,
+      assignHod,
+      toggleDepartmentStatus,
+      addPrincipal,
+      updatePrincipal,
+      togglePrincipalActive,
+      sendPrincipalPasswordReset,
+      deletePrincipal,
+      updateProjectStatus,
+      addProjectComment,
+      updateSettings,
+      sendBulkEmail,
+      testSmtpSettings,
+      mutateMail,
+      bulkMutateMail,
+      sendMailCompose,
+      saveMailDraft,
+      markNotificationRead,
+      markAllNotificationsRead,
+      setActiveRolePreview,
+      resetWorkspaceData,
+      isSignedOut,
+      signOut,
+      resumeSession,
+      changePassword,
+    }),
+    [
+      state,
+      route,
+      activePageKey,
+      navigate,
+      showToast,
+      commandPaletteOpen,
+      docsModalOpen,
+      mobileNavOpen,
+      pendingCreateModal,
+      refreshState,
+      addStudent,
+      updateStudent,
+      setStudentStatus,
+      bulkUpdateStudentStatus,
+      deleteStudents,
+      addDepartment,
+      updateDepartment,
+      assignHod,
+      toggleDepartmentStatus,
+      addPrincipal,
+      updatePrincipal,
+      togglePrincipalActive,
+      sendPrincipalPasswordReset,
+      deletePrincipal,
+      updateProjectStatus,
+      addProjectComment,
+      updateSettings,
+      sendBulkEmail,
+      testSmtpSettings,
+      mutateMail,
+      bulkMutateMail,
+      sendMailCompose,
+      saveMailDraft,
+      markNotificationRead,
+      markAllNotificationsRead,
+      setActiveRolePreview,
+      resetWorkspaceData,
+      isSignedOut,
+      signOut,
+      resumeSession,
+      changePassword,
+    ],
+  );
+
+  return <BuildXContext.Provider value={value}>{children}</BuildXContext.Provider>;
+}
+
+export function useBuildX(): BuildXContextValue {
+  const ctx = useContext(BuildXContext);
+  if (!ctx) throw new Error('useBuildX must be used within BuildXProvider');
+  return ctx;
+}
