@@ -1,0 +1,6 @@
+{
+  "name": "BuildX Admin Console",
+  "description": "Institutional SaaS platform for managing student accounts, academic departments, project approvals, campus events, analytics, and role-based access control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
