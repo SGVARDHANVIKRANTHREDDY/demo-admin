@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {
   buildMailSnippet,
@@ -38,7 +39,11 @@ interface PersistedDatabase {
   auth?: StoredAuthRecord;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.BUILDX_DATA_DIR
+  ? path.resolve(process.env.BUILDX_DATA_DIR)
+  : process.env.NODE_ENV === 'production'
+    ? path.join(os.tmpdir(), 'buildx-admin-console')
+    : path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'buildx-db.json');
 
 const globalForStore = globalThis as unknown as {
