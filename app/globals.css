@@ -99,12 +99,12 @@
 }
 
 [data-page="settings"] {
-  --bx-accent: #5b21b6;
-  --bx-accent-hover: #4c1d95;
-  --bx-accent-soft: #f5f3ff;
-  --bx-accent-soft-text: #4c1d95;
-  --bx-accent-border: #ddd6fe;
-  --bx-surface-tint: #faf8ff;
+  --bx-accent: #334155;
+  --bx-accent-hover: #1e293b;
+  --bx-accent-soft: #f1f5f9;
+  --bx-accent-soft-text: #1e293b;
+  --bx-accent-border: #cbd5e1;
+  --bx-surface-tint: #f8fafc;
 }
 
 [data-page="logs"] {

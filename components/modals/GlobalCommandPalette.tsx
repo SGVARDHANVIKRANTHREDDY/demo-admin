@@ -30,7 +30,7 @@ export function GlobalCommandPalette() {
     { id: 'm-pro', label: 'Project Approvals', meta: 'Submission review queue', path: '/projects' },
     { id: 'm-rep', label: 'Reports & Analytics', meta: 'Exports & metrics', path: '/reports' },
     { id: 'm-log', label: 'Audit Logs', meta: 'Approvals, student & admin activity', path: '/logs' },
-    { id: 'm-eml', label: 'Email Management', meta: 'SMTP, single & bulk email', path: '/email' },
+    { id: 'm-eml', label: 'Email Management', meta: 'Mailbox, bulk & external file mail', path: '/email' },
     { id: 'm-set', label: 'Platform Settings', meta: 'General, notifications & security', path: '/settings' },
   ];
 

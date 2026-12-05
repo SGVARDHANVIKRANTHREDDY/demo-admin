@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ArrowLeft, Download, Eye, FileText } from 'lucide-react';
+import { ArrowLeft, Download, Eye, FileText, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label, Separator, Textarea } from '@/components/ui/input-primitives';
 import { useBuildX } from '@/context/BuildXContext';
-import { formatDisplayDate } from '@/lib/analytics';
+import { formatDisplayDate, getProjectVerificationRecords } from '@/lib/analytics';
 import { AvatarMonogram, EmptyState, StatusTag } from '@/components/common/UiPrimitives';
 import { ProjectDecisionEmailModal } from '@/components/modals/ProjectDecisionEmailModal';
 import type { ProjectDocument, ProjectStatus } from '@/types/buildx';
@@ -33,6 +33,9 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [decisionStatus, setDecisionStatus] = useState<ProjectStatus | null>(null);
 
   const project = state.projects.find((p) => p.id === projectId);
+  const verificationRecord = project
+    ? (getProjectVerificationRecords([project])[0] ?? null)
+    : null;
 
   if (!project) {
     return (
@@ -296,6 +299,47 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                   </div>
                 )}
               </dl>
+            </CardContent>
+          </Card>
+
+          <Card className="shadow-none">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                Verification record
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="text-xs">
+              {verificationRecord ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <AvatarMonogram name={verificationRecord.verifierName} size="sm" tone="accent" />
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {verificationRecord.verifierName}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {verificationRecord.verifierRole}
+                        </p>
+                      </div>
+                    </div>
+                    <StatusTag status={verificationRecord.decision} />
+                  </div>
+                  <p className="font-mono text-[11px] text-slate-500 tabular-nums">
+                    Verified on {verificationRecord.verifiedAt}
+                  </p>
+                  {verificationRecord.note && (
+                    <p className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+                      {verificationRecord.note}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-slate-500">
+                  Awaiting admin verification decision.
+                </p>
+              )}
             </CardContent>
           </Card>
 

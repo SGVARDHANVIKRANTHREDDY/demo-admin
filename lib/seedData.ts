@@ -344,6 +344,11 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Balasubramanian',
     submittedDate: '2026-11-26',
     status: 'Pending',
+    assignedTo: 'Dr. Balasubramanian',
+    assignedToRole: 'HOD',
+    assignedToEmail: 'balasubramanian@buildx.edu',
+    assignedBy: 'Surya',
+    assignedAt: '2026-11-26 11:00',
     abstract:
       'This project proposes a scalable system that addresses a real-world campus problem using modern engineering practices. The work covers requirement analysis, system architecture, a working prototype, and an evaluation against baseline approaches. Results indicate measurable improvements in efficiency and usability, with a roadmap for deployment across departments.',
     documents: [
@@ -390,6 +395,15 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Harishankar',
     submittedDate: '2026-11-25',
     status: 'Under Review',
+    verifiedBy: 'Ananya',
+    verifiedByRole: 'Admin',
+    verifiedAt: '2026-11-26 09:30',
+    verificationNote: 'Evaluating differential privacy budget and DICOM anonymization benchmarks.',
+    assignedTo: 'Dr. Harishankar',
+    assignedToRole: 'HOD',
+    assignedToEmail: 'harishankar@buildx.edu',
+    assignedBy: 'Surya',
+    assignedAt: '2026-11-25 17:10',
     abstract:
       'A privacy-preserving federated training pipeline for multi-hospital chest radiograph triage. Differential privacy noise calibration preserves 94.2% AUROC while ensuring zero raw patient DICOM records leave institutional boundaries.',
     documents: [
@@ -420,7 +434,7 @@ const PROJECTS: ProjectSubmission[] = [
     ],
     history: [
       { id: 'h-2', action: 'Submitted', actor: 'Darshan', timestamp: '2026-11-25 16:05' },
-      { id: 'h-3', action: 'Moved to Under Review', actor: 'Dr. Harishankar', timestamp: '2026-11-26 09:30' },
+      { id: 'h-3', action: 'Moved to Under Review', actor: 'Ananya', timestamp: '2026-11-26 09:30' },
     ],
   },
   {
@@ -439,6 +453,15 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Mahesh',
     submittedDate: '2026-11-24',
     status: 'Approved',
+    verifiedBy: 'Meera',
+    verifiedByRole: 'Admin',
+    verifiedAt: '2026-11-25 11:22',
+    verificationNote: 'Lab verification passed all potable water standards.',
+    assignedTo: 'Dr. Mahesh',
+    assignedToRole: 'HOD',
+    assignedToEmail: 'mahesh@buildx.edu',
+    assignedBy: 'Surya',
+    assignedAt: '2026-11-24 12:00',
     abstract:
       'Field-tested slow bio-sand filtration column utilizing locally sourced quartz sand, biochar, and crushed moringa seed coagulant to reduce turbidity by 97% and coliform counts to WHO potable thresholds.',
     documents: [
@@ -453,15 +476,15 @@ const PROJECTS: ProjectSubmission[] = [
     comments: [
       {
         id: 'c-2',
-        author: 'Dr. Mahesh',
-        role: 'HOD · CIVIL',
+        author: 'Meera',
+        role: 'Admin',
         text: 'Lab verification passed all potable water standards. Recommended for campus rural outreach.',
         timestamp: '2026-11-25 11:20',
       },
     ],
     history: [
       { id: 'h-4', action: 'Submitted', actor: 'Nithin', timestamp: '2026-11-24 11:15' },
-      { id: 'h-5', action: 'Approved', actor: 'Dr. Mahesh', timestamp: '2026-11-25 11:22' },
+      { id: 'h-5', action: 'Approved', actor: 'Meera', timestamp: '2026-11-25 11:22' },
     ],
   },
   {
@@ -480,6 +503,15 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Rajendra',
     submittedDate: '2026-11-23',
     status: 'Revision Required',
+    verifiedBy: 'Rakesh',
+    verifiedByRole: 'Admin',
+    verifiedAt: '2026-11-24 15:42',
+    verificationNote: 'Missing thermal stress validation for 15 kg incline load.',
+    assignedTo: 'Dr. Rajendra',
+    assignedToRole: 'HOD',
+    assignedToEmail: 'rajendra@buildx.edu',
+    assignedBy: 'Surya',
+    assignedAt: '2026-11-23 11:15',
     abstract:
       'Differential-drive campus mail and lab courier rover with PID optical guidance, ultrasonic collision avoidance, and modular 15 kg payload bay.',
     documents: [
@@ -501,8 +533,8 @@ const PROJECTS: ProjectSubmission[] = [
     comments: [
       {
         id: 'c-3',
-        author: 'Dr. Rajendra',
-        role: 'HOD · MECH',
+        author: 'Rakesh',
+        role: 'Admin',
         text: 'Please attach thermal dissipation tests for the motor driver under full 15 kg incline load.',
         timestamp: '2026-11-24 15:40',
       },
@@ -512,7 +544,7 @@ const PROJECTS: ProjectSubmission[] = [
       {
         id: 'h-7',
         action: 'Revision Required',
-        actor: 'Dr. Rajendra',
+        actor: 'Rakesh',
         timestamp: '2026-11-24 15:42',
         note: 'Missing thermal stress validation.',
       },
@@ -534,6 +566,15 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Prakash',
     submittedDate: '2026-11-22',
     status: 'Rejected',
+    verifiedBy: 'Surya',
+    verifiedByRole: 'Super Admin',
+    verifiedAt: '2026-11-23 17:06',
+    verificationNote: 'Smart contract exposes student roll numbers in unencrypted calldata.',
+    assignedTo: 'Surya',
+    assignedToRole: 'Super Admin',
+    assignedToEmail: 'no-reply@buildx.edu',
+    assignedBy: 'Surya',
+    assignedAt: '2026-11-22 15:00',
     abstract:
       'Tamper-evident transcript attestation prototype storing Merkle roots on a public EVM testnet with QR verification.',
     documents: [
@@ -607,6 +648,11 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Venkata',
     submittedDate: '2026-11-27',
     status: 'Pending',
+    assignedTo: 'Dr. Raghavendra',
+    assignedToRole: 'Principal',
+    assignedToEmail: 'principal@buildx.edu',
+    assignedBy: 'Surya',
+    assignedAt: '2026-11-27 16:30',
     abstract:
       'Constraint-satisfaction and simulated annealing solver generating conflict-free room, lab, and faculty schedules across 9 engineering departments in under 12 seconds.',
     documents: [
@@ -646,6 +692,15 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Mahesh',
     submittedDate: '2026-11-21',
     status: 'Approved',
+    verifiedBy: 'Meera',
+    verifiedByRole: 'Admin',
+    verifiedAt: '2026-11-22 14:40',
+    verificationNote: 'Seismic Zone IV shake-table certification approved.',
+    assignedTo: 'Dr. Mahesh',
+    assignedToRole: 'HOD',
+    assignedToEmail: 'mahesh@buildx.edu',
+    assignedBy: 'Surya',
+    assignedAt: '2026-11-21 11:00',
     abstract:
       'Shake-table validated bamboo-reinforced masonry tie-beam geometry designed for Seismic Zone IV rural dwellings with 28% lower material cost.',
     documents: [
@@ -660,7 +715,7 @@ const PROJECTS: ProjectSubmission[] = [
     comments: [],
     history: [
       { id: 'h-12', action: 'Submitted', actor: 'Manikandan', timestamp: '2026-11-21 10:15' },
-      { id: 'h-13', action: 'Approved', actor: 'Dr. Mahesh', timestamp: '2026-11-22 14:40' },
+      { id: 'h-13', action: 'Approved', actor: 'Meera', timestamp: '2026-11-22 14:40' },
     ],
   },
   {
@@ -679,6 +734,10 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Rajendra',
     submittedDate: '2026-11-20',
     status: 'Under Review',
+    verifiedBy: 'Rakesh',
+    verifiedByRole: 'Admin',
+    verifiedAt: '2026-11-21 09:05',
+    verificationNote: 'Reviewing edge FFT spectral kurtosis thresholds and lathe telemetry logs.',
     abstract:
       'Tri-axial MEMS vibration telemetry paired with edge FFT anomaly detection to flag bearing wear 72 hours ahead of unscheduled lathe downtime.',
     documents: [
@@ -693,7 +752,7 @@ const PROJECTS: ProjectSubmission[] = [
     comments: [],
     history: [
       { id: 'h-14', action: 'Submitted', actor: 'Vigneshwaran', timestamp: '2026-11-20 12:00' },
-      { id: 'h-15', action: 'Moved to Under Review', actor: 'Dr. Rajendra', timestamp: '2026-11-21 09:05' },
+      { id: 'h-15', action: 'Moved to Under Review', actor: 'Rakesh', timestamp: '2026-11-21 09:05' },
     ],
   },
   {
@@ -712,6 +771,15 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Prakash',
     submittedDate: '2026-11-19',
     status: 'Approved',
+    verifiedBy: 'Kavya',
+    verifiedByRole: 'Admin',
+    verifiedAt: '2026-11-20 16:45',
+    verificationNote: 'VLAN isolation matrix verified across all academic labs.',
+    assignedTo: 'Dr. Prakash',
+    assignedToRole: 'HOD',
+    assignedToEmail: 'prakash@buildx.edu',
+    assignedBy: 'Surya',
+    assignedAt: '2026-11-19 12:15',
     abstract:
       'Dynamic RADIUS/802.1X policy enforcement isolating IoT lab equipment, student devices, and administrative ERP subnets with automated posture checks.',
     documents: [
@@ -726,7 +794,7 @@ const PROJECTS: ProjectSubmission[] = [
     comments: [],
     history: [
       { id: 'h-16', action: 'Submitted', actor: 'Nakul', timestamp: '2026-11-19 11:30' },
-      { id: 'h-17', action: 'Approved', actor: 'Dr. Prakash', timestamp: '2026-11-20 16:45' },
+      { id: 'h-17', action: 'Approved', actor: 'Kavya', timestamp: '2026-11-20 16:45' },
     ],
   },
   {
@@ -777,6 +845,10 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Venkata',
     submittedDate: '2026-11-22',
     status: 'Under Review',
+    verifiedBy: 'Ananya',
+    verifiedByRole: 'Admin',
+    verifiedAt: '2026-11-23 10:00',
+    verificationNote: 'Verifying AST graph similarity benchmarks against MOSS baselines.',
     abstract:
       'Tree-sitter AST graph embedding comparator detecting structural code obfuscation across C++, Python, and Java lab submissions.',
     documents: [
@@ -791,7 +863,7 @@ const PROJECTS: ProjectSubmission[] = [
     comments: [],
     history: [
       { id: 'h-19', action: 'Submitted', actor: 'Tarun', timestamp: '2026-11-22 13:20' },
-      { id: 'h-20', action: 'Moved to Under Review', actor: 'Dr. Venkata', timestamp: '2026-11-23 10:00' },
+      { id: 'h-20', action: 'Moved to Under Review', actor: 'Ananya', timestamp: '2026-11-23 10:00' },
     ],
   },
   {
@@ -810,6 +882,15 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Harishankar',
     submittedDate: '2026-11-24',
     status: 'Approved',
+    verifiedBy: 'Surya',
+    verifiedByRole: 'Super Admin',
+    verifiedAt: '2026-11-25 16:30',
+    verificationNote: 'WER benchmarks across regional languages meet threshold.',
+    assignedTo: 'Dr. Harishankar',
+    assignedToRole: 'HOD',
+    assignedToEmail: 'harishankar@buildx.edu',
+    assignedBy: 'Surya',
+    assignedAt: '2026-11-24 14:45',
     abstract:
       'Fine-tuned Whisper and constrained grammar decoder enabling students and staff to query exam timetables and lab availability via regional voice queries.',
     documents: [
@@ -824,7 +905,7 @@ const PROJECTS: ProjectSubmission[] = [
     comments: [],
     history: [
       { id: 'h-21', action: 'Submitted', actor: 'Arjun', timestamp: '2026-11-24 14:15' },
-      { id: 'h-22', action: 'Approved', actor: 'Dr. Harishankar', timestamp: '2026-11-25 16:30' },
+      { id: 'h-22', action: 'Approved', actor: 'Surya', timestamp: '2026-11-25 16:30' },
     ],
   },
   {
@@ -875,6 +956,10 @@ const PROJECTS: ProjectSubmission[] = [
     supervisor: 'Dr. Siddharth',
     submittedDate: '2026-11-26',
     status: 'Under Review',
+    verifiedBy: 'Kavya',
+    verifiedByRole: 'Admin',
+    verifiedAt: '2026-11-27 10:10',
+    verificationNote: 'Evaluating shuttle ridership forecasting MAE/RMSE across academic blocks.',
     abstract:
       'Spatio-temporal graph neural network predicting shuttle demand spikes across academic blocks and hostel gates to optimize dispatch intervals.',
     documents: [
@@ -889,7 +974,7 @@ const PROJECTS: ProjectSubmission[] = [
     comments: [],
     history: [
       { id: 'h-24', action: 'Submitted', actor: 'Pradeep', timestamp: '2026-11-26 09:20' },
-      { id: 'h-25', action: 'Moved to Under Review', actor: 'Dr. Siddharth', timestamp: '2026-11-27 10:10' },
+      { id: 'h-25', action: 'Moved to Under Review', actor: 'Kavya', timestamp: '2026-11-27 10:10' },
     ],
   },
 ];

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import {
   Building2,
   FileCheck2,
@@ -29,16 +29,24 @@ import {
 } from '@/components/charts/DashboardCharts';
 import { AvatarMonogram, StatusTag } from '@/components/common/UiPrimitives';
 
-export function DashboardPage() {
-  const { state, navigate, setPendingCreateModal } = useBuildX();
-  const metrics = computeDashboardMetrics(state);
-
-  const todayDisplay = new Date().toLocaleDateString('en-US', {
+const emptySubscribe = () => () => {};
+const getTodaySnapshot = () =>
+  new Date().toLocaleDateString('en-US', {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
     year: 'numeric',
   });
+const getServerTodaySnapshot = () => '';
+
+export function DashboardPage() {
+  const { state, navigate, setPendingCreateModal } = useBuildX();
+  const metrics = computeDashboardMetrics(state);
+  const todayDisplay = useSyncExternalStore(
+    emptySubscribe,
+    getTodaySnapshot,
+    getServerTodaySnapshot,
+  );
 
   const kpiCards = [
     {
@@ -109,7 +117,7 @@ export function DashboardPage() {
       <Card aria-label="Welcome summary" className="bx-page-banner border shadow-none">
         <CardContent className="flex flex-col gap-5 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="max-w-xl">
-            <p className="text-xs font-semibold text-[var(--bx-accent-soft-text)]">
+            <p className="min-h-4 text-xs font-semibold text-[var(--bx-accent-soft-text)]">
               {todayDisplay}
             </p>
             <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px]">

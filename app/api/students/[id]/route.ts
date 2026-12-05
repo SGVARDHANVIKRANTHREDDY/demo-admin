@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateStudentInput } from '@/lib/analytics';
 import { guardMutation } from '@/lib/api-guard';
-import { getPublicBuildXState, updateStudentRecord } from '@/lib/server-store';
+import {
+  bulkMutateStudents,
+  getPublicBuildXState,
+  updateStudentRecord,
+} from '@/lib/server-store';
 import type { AccountStatus, Student } from '@/types/buildx';
 
 export async function PATCH(
@@ -55,4 +59,21 @@ export async function PATCH(
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
   }
+}
+
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> },
+) {
+  const denied = guardMutation(req);
+  if (denied) return denied;
+
+  const { id } = await context.params;
+  const current = await getPublicBuildXState();
+  const existing = current.students.find((s) => s.id === id);
+  if (!existing) {
+    return NextResponse.json({ error: 'Student not found.' }, { status: 404 });
+  }
+  const state = await bulkMutateStudents([id], { type: 'delete' });
+  return NextResponse.json({ state });
 }

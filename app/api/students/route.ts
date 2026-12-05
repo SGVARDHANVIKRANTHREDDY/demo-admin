@@ -11,8 +11,8 @@ export async function GET(req: NextRequest) {
   if (denied) return denied;
   const state = await getPublicBuildXState();
   const { searchParams } = req.nextUrl;
-  const q = searchParams.get('q') ?? '';
-  const dept = searchParams.get('dept') ?? 'all';
+  const q = searchParams.get('q') ?? searchParams.get('query') ?? '';
+  const dept = searchParams.get('dept') ?? searchParams.get('department') ?? 'all';
   const year = searchParams.get('year') ?? 'all';
   const status = searchParams.get('status') ?? 'all';
   const students = filterStudents(state.students, q, dept, year, status);

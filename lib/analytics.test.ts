@@ -14,10 +14,12 @@ import {
   filterProjects,
   filterProjectsByQuery,
   filterStudents,
+  filterVerifiedProjects,
   formatCsv,
   formatFormalEmailForRecipient,
   getInitials,
   getProjectAssociatedRecipients,
+  getProjectVerificationRecords,
   hasPermissionScope,
   parseRecipientInputList,
   PERMISSION_SCOPES,
@@ -417,4 +419,23 @@ test('mailbox counts, filtering, recipient parsing, and compose validation work 
   const snippet = buildMailSnippet('Hello\n\n   World\tfrom BuildX');
   assert.equal(snippet, 'Hello World from BuildX');
 });
+
+test('project verification records and verified filters work accurately', () => {
+  const verified = getProjectVerificationRecords(INITIAL_BUILDX_STATE.projects);
+  // Pending projects (pr1, pr6, pr7, pr11, pr14) must not appear in Project Verified
+  assert.equal(verified.length, 10);
+  assert.equal(verified.some((r) => r.project.status === 'Pending'), false);
+  assert.equal(verified.some((r) => r.verifierRole === 'HOD'), false);
+  assert.ok(verified.every((r) => r.verifierRole === 'Admin' || r.verifierRole === 'Super Admin'));
+
+  const rejectedBySurya = filterVerifiedProjects(verified, 'Rejected', 'Surya');
+  assert.equal(rejectedBySurya.length, 1);
+  assert.equal(rejectedBySurya[0].project.code, 'PR5');
+  assert.equal(rejectedBySurya[0].verifierName, 'Surya');
+  assert.equal(rejectedBySurya[0].verifierRole, 'Super Admin');
+
+  const verifiedByAdmin = filterVerifiedProjects(verified, 'All', 'Admin');
+  assert.equal(verifiedByAdmin.length, 10);
+});
+
 

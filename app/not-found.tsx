@@ -16,7 +16,7 @@ export default function NotFound() {
         <p className="mt-1.5 text-sm text-slate-600">
           The admin console route you requested does not exist or has moved.
         </p>
-        <Link href="/" className="mt-5">
+        <Link href="/" prefetch={false} className="mt-5">
           <Button type="button" className="gap-1.5 text-xs">
             <ArrowLeft className="h-3.5 w-3.5" />
             Return to Dashboard

@@ -2,6 +2,7 @@ import {
   PERMISSION_SCOPES,
   type AccountStatus,
   type AuditActionType,
+  type AuditActorRole,
   type AuditLogEntry,
   type AuditLogScope,
   type BuildXState,
@@ -495,9 +496,14 @@ export function formatFormalEmailForRecipient(
     ].join('\n');
   }
 
+  const toHeader =
+    recipient.name && recipient.name.toLowerCase() !== recipient.email.toLowerCase()
+      ? `${recipient.name} <${recipient.email}>`
+      : recipient.email;
+
   return [
     `From: ${cleanSender} (${cleanPlatform})`,
-    `To: ${recipient.name}`,
+    `To: ${toHeader}`,
     '',
     `Subject: ${cleanSubject}`,
     '',
@@ -1183,4 +1189,91 @@ export function validateComposeMailInput(input: {
 
   return { valid: Object.keys(errors).length === 0, errors };
 }
+
+export interface ProjectVerificationRecord {
+  project: ProjectSubmission;
+  verifierName: string;
+  verifierRole: AuditActorRole;
+  verifiedAt: string;
+  decision: Exclude<ProjectStatus, 'Pending'>;
+  note?: string;
+}
+
+function inferAdminVerifierRole(actorName: string): AuditActorRole {
+  const normalized = actorName.trim().toLowerCase();
+  if (normalized === 'surya' || normalized === 'super admin') return 'Super Admin';
+  return 'Admin';
+}
+
+export function getProjectVerificationRecords(
+  projects: ProjectSubmission[],
+): ProjectVerificationRecord[] {
+  const records: ProjectVerificationRecord[] = [];
+
+  for (const project of projects) {
+    if (project.status === 'Pending') continue;
+
+    const matchingHistory = [...project.history]
+      .reverse()
+      .find(
+        (h) =>
+          h.action === project.status ||
+          (project.status === 'Under Review' && h.action === 'Moved to Under Review') ||
+          h.action === 'Approved' ||
+          h.action === 'Rejected' ||
+          h.action === 'Revision Required',
+      );
+
+    const rawVerifierName = project.verifiedBy || matchingHistory?.actor || 'Surya';
+    const verifierName =
+      project.verifiedByRole === 'HOD' && !project.verifiedBy
+        ? 'Surya'
+        : rawVerifierName;
+    const rawRole = project.verifiedByRole;
+    const verifierRole: AuditActorRole =
+      rawRole === 'Super Admin'
+        ? 'Super Admin'
+        : rawRole === 'Admin'
+          ? 'Admin'
+          : inferAdminVerifierRole(verifierName);
+    const verifiedAt = project.verifiedAt || matchingHistory?.timestamp || `${project.submittedDate} 12:00`;
+    const note = project.verificationNote ?? matchingHistory?.note ?? project.comments[0]?.text;
+
+    records.push({
+      project,
+      verifierName,
+      verifierRole,
+      verifiedAt,
+      decision: project.status,
+      note,
+    });
+  }
+
+  return records.sort((a, b) => {
+    const cmp = b.verifiedAt.localeCompare(a.verifiedAt);
+    return cmp !== 0 ? cmp : b.project.code.localeCompare(a.project.code);
+  });
+}
+
+export function filterVerifiedProjects(
+  records: ProjectVerificationRecord[],
+  decisionFilter: 'All' | Exclude<ProjectStatus, 'Pending'>,
+  query: string,
+): ProjectVerificationRecord[] {
+  const q = query.trim().toLowerCase();
+  return records.filter((rec) => {
+    if (decisionFilter !== 'All' && rec.decision !== decisionFilter) return false;
+    if (!q) return true;
+    return (
+      rec.project.title.toLowerCase().includes(q) ||
+      rec.project.code.toLowerCase().includes(q) ||
+      rec.project.studentName.toLowerCase().includes(q) ||
+      rec.project.departmentCode.toLowerCase().includes(q) ||
+      rec.verifierName.toLowerCase().includes(q) ||
+      rec.verifierRole.toLowerCase().includes(q) ||
+      (rec.note ?? '').toLowerCase().includes(q)
+    );
+  });
+}
+
 

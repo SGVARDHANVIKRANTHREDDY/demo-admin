@@ -110,6 +110,15 @@ export interface ProjectSubmission {
   supervisor: string;
   submittedDate: string; // ISO YYYY-MM-DD
   status: ProjectStatus;
+  verifiedBy?: string;
+  verifiedByRole?: AuditActorRole;
+  verifiedAt?: string;
+  verificationNote?: string;
+  assignedTo?: string;
+  assignedToRole?: AuditActorRole;
+  assignedToEmail?: string;
+  assignedBy?: string;
+  assignedAt?: string;
   abstract: string;
   documents: ProjectDocument[];
   comments: ProjectComment[];

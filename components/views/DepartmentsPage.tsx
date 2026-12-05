@@ -367,7 +367,7 @@ export function DepartmentsPage() {
         <Card className="overflow-hidden py-0 shadow-none">
           <Table className="text-xs">
             <TableHeader>
-              <TableRow className="bg-slate-50/80 text-[11px] font-semibold tracking-wide text-slate-500 uppercase hover:bg-slate-50/80">
+              <TableRow className="bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
                 <TableHead className="px-4">Code</TableHead>
                 <TableHead className="px-4">Department</TableHead>
                 <TableHead className="px-4">Head of Department</TableHead>

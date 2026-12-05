@@ -1,30 +1,24 @@
 'use client';
 
 import React, { useState, useSyncExternalStore } from 'react';
-import { Inbox, Mail, PenSquare, Radio, Server, ShieldCheck, Users } from 'lucide-react';
+import { Inbox, Mail, PenSquare, Send, Upload, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
 } from '@/components/ui/card';
-import { Input, Label } from '@/components/ui/input-primitives';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BulkEmailPanel } from '@/components/settings/BulkEmailPanel';
+import { ExternalBulkEmailPanel } from '@/components/settings/ExternalBulkEmailPanel';
 import { MailboxClientPanel } from '@/components/settings/MailboxClientPanel';
 import { SingleEmailPanel } from '@/components/settings/SingleEmailPanel';
 import { useBuildX } from '@/context/BuildXContext';
 import {
   countMailboxFolders,
   getAllDirectoryRecipients,
-  validateSmtpSettingsInput,
 } from '@/lib/analytics';
-import type { PlatformSettings } from '@/types/buildx';
 
-type EmailTab = 'mailbox' | 'single' | 'bulk' | 'smtp';
+type EmailTab = 'mailbox' | 'single' | 'bulk' | 'external-bulk';
 
 function subscribeHash(cb: () => void) {
   window.addEventListener('hashchange', cb);
@@ -33,7 +27,7 @@ function subscribeHash(cb: () => void) {
 
 function getHashSnapshot(): EmailTab | null {
   const hash = window.location.hash;
-  if (hash === '#smtp') return 'smtp';
+  if (hash === '#external-bulk-mail') return 'external-bulk';
   if (hash === '#bulk-email') return 'bulk';
   if (hash === '#single-email') return 'single';
   if (hash === '#mailbox') return 'mailbox';
@@ -44,178 +38,8 @@ function getServerHashSnapshot(): EmailTab | null {
   return null;
 }
 
-function SmtpConfigCard({
-  initialEmailSettings,
-  onSave,
-  onTest,
-}: {
-  initialEmailSettings: PlatformSettings['email'];
-  onSave: (data: PlatformSettings['email']) => Promise<boolean>;
-  onTest: (data: PlatformSettings['email']) => Promise<boolean>;
-}) {
-  const { showToast } = useBuildX();
-  const [emailSettings, setEmailSettings] = useState(initialEmailSettings);
-  const [smtpErrors, setSmtpErrors] = useState<Record<string, string>>({});
-  const [savingSmtp, setSavingSmtp] = useState(false);
-  const [testingSmtp, setTestingSmtp] = useState(false);
-
-  const handleSaveSmtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const validation = validateSmtpSettingsInput({
-      smtpHost: emailSettings.smtpHost,
-      port: emailSettings.port,
-      senderName: emailSettings.senderName,
-      senderEmail: emailSettings.senderEmail,
-    });
-    if (!validation.valid) {
-      setSmtpErrors(validation.errors);
-      showToast('Review the SMTP configuration fields before saving.', 'warning');
-      return;
-    }
-    setSmtpErrors({});
-    setSavingSmtp(true);
-    await onSave(emailSettings);
-    setSavingSmtp(false);
-  };
-
-  const handleSendTestEmail = async () => {
-    const validation = validateSmtpSettingsInput({
-      smtpHost: emailSettings.smtpHost,
-      port: emailSettings.port,
-      senderName: emailSettings.senderName,
-      senderEmail: emailSettings.senderEmail,
-    });
-    if (!validation.valid) {
-      setSmtpErrors(validation.errors);
-      showToast('Enter a valid SMTP host, port, and sender details first.', 'warning');
-      return;
-    }
-    setSmtpErrors({});
-    setTestingSmtp(true);
-    await onTest(emailSettings);
-    setTestingSmtp(false);
-  };
-
-  return (
-    <Card id="smtp" className="shadow-none">
-      <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-base font-semibold text-slate-900">
-              <Server className="h-4 w-4 text-[var(--bx-accent)]" />
-              Email (SMTP)
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Outbound mail server used for single emails, bulk broadcasts, and project approval
-              notifications.
-            </CardDescription>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Authenticated relay
-          </span>
-        </div>
-      </CardHeader>
-
-      <form onSubmit={handleSaveSmtp} noValidate>
-        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="set-smtp" className="text-xs">
-              SMTP host
-            </Label>
-            <Input
-              id="set-smtp"
-              type="text"
-              value={emailSettings.smtpHost}
-              onChange={(e) => setEmailSettings((m) => ({ ...m, smtpHost: e.target.value }))}
-              className="font-mono"
-              aria-invalid={Boolean(smtpErrors.smtpHost)}
-            />
-            {smtpErrors.smtpHost && (
-              <p className="text-xs text-rose-600">{smtpErrors.smtpHost}</p>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="set-port" className="text-xs">
-              Port
-            </Label>
-            <Input
-              id="set-port"
-              type="number"
-              value={emailSettings.port}
-              onChange={(e) =>
-                setEmailSettings((m) => ({ ...m, port: Number(e.target.value) }))
-              }
-              className="font-mono tabular-nums"
-              aria-invalid={Boolean(smtpErrors.port)}
-            />
-            {smtpErrors.port && <p className="text-xs text-rose-600">{smtpErrors.port}</p>}
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="set-sname" className="text-xs">
-              Sender name
-            </Label>
-            <Input
-              id="set-sname"
-              type="text"
-              value={emailSettings.senderName}
-              onChange={(e) =>
-                setEmailSettings((m) => ({ ...m, senderName: e.target.value }))
-              }
-              aria-invalid={Boolean(smtpErrors.senderName)}
-            />
-            {smtpErrors.senderName && (
-              <p className="text-xs text-rose-600">{smtpErrors.senderName}</p>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="set-semail" className="text-xs">
-              Sender email
-            </Label>
-            <Input
-              id="set-semail"
-              type="email"
-              value={emailSettings.senderEmail}
-              onChange={(e) =>
-                setEmailSettings((m) => ({ ...m, senderEmail: e.target.value }))
-              }
-              aria-invalid={Boolean(smtpErrors.senderEmail)}
-            />
-            {smtpErrors.senderEmail && (
-              <p className="text-xs text-rose-600">{smtpErrors.senderEmail}</p>
-            )}
-          </div>
-        </CardContent>
-
-        <CardFooter className="flex-wrap justify-between gap-2 pt-2">
-          <p className="text-xs text-slate-500">
-            Changes apply immediately across Single Email, Bulk Email, and automated review alerts.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={testingSmtp}
-              onClick={handleSendTestEmail}
-              className="bg-white text-xs"
-            >
-              {testingSmtp ? 'Testing…' : 'Send test email'}
-            </Button>
-            <Button type="submit" disabled={savingSmtp} className="text-xs">
-              {savingSmtp ? 'Saving…' : 'Save email settings'}
-            </Button>
-          </div>
-        </CardFooter>
-      </form>
-    </Card>
-  );
-}
-
 export function EmailManagementPage() {
-  const { state, updateSettings, testSmtpSettings } = useBuildX();
+  const { state } = useBuildX();
   const hashTab = useSyncExternalStore(
     subscribeHash,
     getHashSnapshot,
@@ -249,10 +73,10 @@ export function EmailManagementPage() {
       icon: Mail,
     },
     {
-      label: 'SMTP relay',
-      value: `${emailSettings.smtpHost}:${emailSettings.port}`,
-      note: 'TLS outbound configured',
-      icon: Server,
+      label: 'Dispatched campaigns',
+      value: String(state.emailLogs.length),
+      note: 'Internal & external broadcasts',
+      icon: Send,
     },
   ];
 
@@ -265,8 +89,8 @@ export function EmailManagementPage() {
               Email Management
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Manage institutional inbox threads, compose direct messages, dispatch role-formatted
-              bulk broadcasts, and configure SMTP relay settings.
+              Manage institutional inbox threads, compose targeted emails, run directory bulk
+              broadcasts, or upload any file for external bulk mail.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
@@ -276,8 +100,17 @@ export function EmailManagementPage() {
               onClick={() => setTabOverride('bulk')}
               className="gap-1.5 bg-white text-xs"
             >
-              <Radio className="h-3.5 w-3.5" />
-              Bulk Broadcast
+              <Users className="h-3.5 w-3.5" />
+              Bulk Email
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setTabOverride('external-bulk')}
+              className="gap-1.5 bg-white text-xs"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              External Bulk Mail
             </Button>
             <Button
               type="button"
@@ -341,9 +174,9 @@ export function EmailManagementPage() {
             <Users className="h-3.5 w-3.5" />
             Bulk Email
           </TabsTrigger>
-          <TabsTrigger value="smtp" className="gap-1.5 px-3.5 py-2 text-xs">
-            <Server className="h-3.5 w-3.5" />
-            Email (SMTP)
+          <TabsTrigger value="external-bulk" className="gap-1.5 px-3.5 py-2 text-xs">
+            <Upload className="h-3.5 w-3.5" />
+            External Bulk Mail
           </TabsTrigger>
         </TabsList>
 
@@ -371,12 +204,11 @@ export function EmailManagementPage() {
           />
         </TabsContent>
 
-        <TabsContent value="smtp" className="mt-0">
-          <SmtpConfigCard
-            key={JSON.stringify(emailSettings)}
-            initialEmailSettings={emailSettings}
-            onSave={(data) => updateSettings('email', data, 'Email (SMTP) Settings')}
-            onTest={testSmtpSettings}
+        <TabsContent value="external-bulk" className="mt-0">
+          <ExternalBulkEmailPanel
+            senderName={emailSettings.senderName}
+            senderEmail={emailSettings.senderEmail}
+            smtpHost={emailSettings.smtpHost}
           />
         </TabsContent>
       </Tabs>

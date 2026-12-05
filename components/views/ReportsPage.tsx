@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useSyncExternalStore } from 'react';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -40,10 +40,19 @@ import {
   RegistrationsAreaChart,
 } from '@/components/charts/DashboardCharts';
 
+const emptySubscribe = () => () => {};
+const getClientDateSnapshot = () => new Date().toLocaleDateString();
+const getServerDateSnapshot = () => '';
+
 export function ReportsPage() {
   const { state, showToast } = useBuildX();
   const [dateRange, setDateRange] = useState<'30d' | '6m' | '1y'>('6m');
   const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
+  const generatedDate = useSyncExternalStore(
+    emptySubscribe,
+    getClientDateSnapshot,
+    getServerDateSnapshot,
+  );
 
   const metrics = computeDashboardMetrics(state);
 
@@ -270,7 +279,7 @@ export function ReportsPage() {
         </div>
         <Table className="text-xs">
           <TableHeader>
-            <TableRow className="bg-slate-50/80 text-[11px] font-semibold tracking-wide text-slate-500 uppercase hover:bg-slate-50/80">
+            <TableRow className="bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
               <TableHead className="px-4">Department</TableHead>
               <TableHead className="px-4">HOD</TableHead>
               <TableHead className="px-4 text-right">Students</TableHead>
@@ -313,8 +322,8 @@ export function ReportsPage() {
               {state.settings.general.platformName} Executive Analytics Summary
             </DialogTitle>
             <DialogDescription>
-              Academic Year {state.settings.general.academicYear} · Generated{' '}
-              {new Date().toLocaleDateString()}
+              Academic Year {state.settings.general.academicYear}
+              {generatedDate ? ` · Generated ${generatedDate}` : ''}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 text-xs">

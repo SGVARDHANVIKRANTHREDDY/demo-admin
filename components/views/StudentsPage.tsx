@@ -209,8 +209,8 @@ export function StudentsPage() {
 
   const handleExportCsv = () => {
     const params = new URLSearchParams({
-      query,
-      department: deptFilter,
+      q: query,
+      dept: deptFilter,
       year: yearFilter,
       status: statusFilter,
     });
@@ -440,7 +440,7 @@ export function StudentsPage() {
         ) : (
           <Table className="text-xs">
             <TableHeader>
-              <TableRow className="bg-slate-50/80 text-[11px] font-semibold tracking-wide text-slate-500 uppercase hover:bg-slate-50/80">
+              <TableRow className="bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
                 <TableHead className="w-10 px-4">
                   <Checkbox
                     aria-label="Select all students on page"

@@ -685,6 +685,28 @@ export async function applyProjectDecision(
           }
         : null;
 
+    const verifierRole: AuditActorRole =
+      actorCtx.actorRole === 'Super Admin' ? 'Super Admin' : 'Admin';
+    const verifierActor =
+      actorCtx.actorRole === 'HOD' || actorCtx.actorRole === 'Student'
+        ? 'Surya'
+        : actorCtx.actor;
+
+    const verificationFields =
+      status === 'Pending'
+        ? {
+            verifiedBy: undefined,
+            verifiedByRole: undefined,
+            verifiedAt: undefined,
+            verificationNote: undefined,
+          }
+        : {
+            verifiedBy: verifierActor,
+            verifiedByRole: verifierRole,
+            verifiedAt: stamp,
+            verificationNote: cleanNote,
+          };
+
     const nextState: BuildXState = {
       ...prev,
       projects: prev.projects.map((p) =>
@@ -692,6 +714,7 @@ export async function applyProjectDecision(
           ? {
               ...p,
               status,
+              ...verificationFields,
               history: [
                 ...p.history,
                 {

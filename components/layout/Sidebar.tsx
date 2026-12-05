@@ -74,6 +74,7 @@ export function Sidebar() {
       <li key={item.path}>
         <Link
           href={item.path}
+          prefetch={false}
           onClick={() => setMobileNavOpen(false)}
           aria-current={active ? 'page' : undefined}
           className={`group flex items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors whitespace-nowrap ${
@@ -113,6 +114,7 @@ export function Sidebar() {
       <div className="flex h-14 items-center px-4">
         <Link
           href="/"
+          prefetch={false}
           onClick={() => setMobileNavOpen(false)}
           aria-label="BuildX Admin Console"
           className="flex items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-[var(--bx-accent)]"

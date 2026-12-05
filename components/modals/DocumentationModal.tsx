@@ -33,7 +33,7 @@ export function DocumentationModal() {
     },
     {
       title: '04. Email Management, Audit Logs & Settings',
-      body: 'Configure SMTP delivery, send formal single or bulk role-formatted emails, inspect audit trails, and manage institution defaults and 2FA policies.',
+      body: 'Manage inbox threads, send targeted or institutional bulk emails, upload files for external bulk mail, inspect audit trails, and manage institution defaults and 2FA policies.',
       action: { label: 'Open Email Management', path: '/email' },
     },
   ];

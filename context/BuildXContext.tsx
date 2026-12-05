@@ -246,15 +246,20 @@ export function BuildXProvider({
   }, []);
 
   const refreshState = useCallback(async () => {
-    const res = await fetch('/api/state', { cache: 'no-store' });
-    const data = (await res.json()) as ApiStateResponse;
-    if (data.signedOut) {
-      setIsSignedOut(true);
-      return;
-    }
-    if (data.state) {
-      setIsSignedOut(false);
-      setState(data.state);
+    try {
+      const res = await fetch('/api/state', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as ApiStateResponse;
+      if (data.signedOut) {
+        setIsSignedOut(true);
+        return;
+      }
+      if (data.state) {
+        setIsSignedOut(false);
+        setState(data.state);
+      }
+    } catch {
+      // Ignore transient network aborts during navigation or server restarts
     }
   }, []);
 

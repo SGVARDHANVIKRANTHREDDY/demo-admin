@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   const logs = filterAuditLogs(state.auditLogs, {
     scope,
     leadershipRole: (sp.get('leadershipRole') ?? 'all') as 'all' | 'Principal' | 'HOD',
-    query: sp.get('q') ?? '',
+    query: sp.get('q') ?? sp.get('query') ?? '',
     action: (sp.get('action') ?? 'all') as 'all' | AuditActionType,
     projectId: sp.get('projectId') ?? 'all',
     departmentCode: sp.get('departmentCode') ?? 'all',
