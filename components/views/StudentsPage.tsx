@@ -1,3 +1,4 @@
+
 'use client';
 
 import React, { useCallback, useMemo, useState } from 'react';
@@ -9,6 +10,10 @@ import {
   Trash2,
   UserCheck,
   UserX,
+  Users,
+  Check,
+  Minus,
+  Ban,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -91,6 +96,7 @@ export function StudentsPage() {
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [drawerStudent, setDrawerStudent] = useState<Student | null>(null);
   const [saving, setSaving] = useState(false);
+
   const [formState, setFormState] = useState({
     name: '',
     email: '',
@@ -100,9 +106,14 @@ export function StudentsPage() {
     status: 'Active' as AccountStatus,
     phone: '',
   });
+
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
-  const statusCounts = useMemo(() => countStudentStatuses(state.students), [state.students]);
+  const statusCounts = useMemo(
+    () => countStudentStatuses(state.students),
+    [state.students],
+  );
+
   const filtered = useMemo(
     () => filterStudents(state.students, query, deptFilter, yearFilter, statusFilter),
     [state.students, query, deptFilter, yearFilter, statusFilter],
@@ -110,27 +121,36 @@ export function StudentsPage() {
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
-  const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const paginated = filtered.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
+  );
 
   const allOnPageSelected =
-    paginated.length > 0 && paginated.every((s) => selectedIds.includes(s.id));
+    paginated.length > 0 &&
+    paginated.every((s) => selectedIds.includes(s.id));
 
   const toggleSelectAllPage = () => {
     if (allOnPageSelected) {
       const pageSet = new Set(paginated.map((s) => s.id));
       setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
     } else {
-      setSelectedIds((prev) => Array.from(new Set([...prev, ...paginated.map((s) => s.id)])));
+      setSelectedIds((prev) =>
+        Array.from(new Set([...prev, ...paginated.map((s) => s.id)])),
+      );
     }
   };
 
   const toggleRow = (id: string) => {
     setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+      prev.includes(id)
+        ? prev.filter((item) => item !== id)
+        : [...prev, id],
     );
   };
 
-  const effectiveAddModalOpen = addModalOpen || pendingCreateModal === 'student';
+  const effectiveAddModalOpen =
+    addModalOpen || pendingCreateModal === 'student';
 
   const closeAddModal = () => {
     setAddModalOpen(false);
@@ -171,13 +191,16 @@ export function StudentsPage() {
 
   const handleSaveStudent = async (e: React.FormEvent) => {
     e.preventDefault();
+
     const validation = validateStudentInput(formState);
     if (!validation.valid) {
       setFormErrors(validation.errors);
       return;
     }
+
     setSaving(true);
     let ok = false;
+
     if (editingStudent) {
       ok = await updateStudent(editingStudent.id, {
         name: formState.name.trim(),
@@ -199,9 +222,12 @@ export function StudentsPage() {
         phone: formState.phone.trim() || undefined,
         gpa: '8.5',
       });
+
       if (ok) setPage(1);
     }
+
     setSaving(false);
+
     if (ok) {
       closeAddModal();
     }
@@ -214,84 +240,152 @@ export function StudentsPage() {
       year: yearFilter,
       status: statusFilter,
     });
+
     const a = document.createElement('a');
     a.href = `/api/students/export?${params.toString()}`;
     a.download = 'buildx-students.csv';
     document.body.appendChild(a);
     a.click();
     a.remove();
+
     showToast(`Exported ${filtered.length} student records to CSV.`);
   };
 
   return (
     <div className="space-y-6">
-      <Card className="bx-page-banner border shadow-none">
+
+      {/* Page Header - Green Theme */}
+      <Card className="overflow-hidden border border-emerald-200/80 bg-gradient-to-r from-emerald-50 via-white to-green-50 shadow-none">
         <CardContent className="flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-emerald-900">
               Students &amp; Accounts
             </h1>
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="mt-1 text-sm text-emerald-700/80">
               Manage student portal enrollment, account access, and status controls.
             </p>
           </div>
+
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant="outline"
               onClick={handleExportCsv}
-              className="gap-1.5 bg-white text-xs"
+              className="gap-2 border-emerald-200 bg-white text-xs text-emerald-800 hover:bg-emerald-50"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-4 w-4" />
               Export CSV
             </Button>
-            <Button type="button" onClick={openAddModal} className="gap-1.5 text-xs">
-              <Plus className="h-3.5 w-3.5" />
+
+            <Button
+              type="button"
+              onClick={openAddModal}
+              className="gap-2 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
+            >
+              <Plus className="h-4 w-4" />
               Add student
             </Button>
           </div>
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Card className="shadow-none">
-          <CardContent className="p-4">
-            <p className="text-xs font-medium text-slate-500">Total students</p>
-            <p className="mt-1.5 font-display text-2xl font-bold text-slate-900 tabular-nums">
-              {state.students.length}
-            </p>
+      {/* Statistics Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
+        {/* Total Students */}
+        <Card className="border-emerald-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+          <CardContent className="flex items-center justify-between p-5">
+            <div>
+              <p className="text-sm font-medium text-slate-500">
+                Total Students
+              </p>
+              <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+                {state.students.length}
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                Registered accounts
+              </p>
+            </div>
+
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+              <Users className="h-6 w-6" strokeWidth={1.8} />
+            </div>
           </CardContent>
         </Card>
-        <Card className="shadow-none">
-          <CardContent className="p-4">
-            <p className="text-xs font-medium text-slate-500">Active</p>
-            <p className="mt-1.5 font-display text-2xl font-bold text-emerald-700 tabular-nums">
-              {statusCounts.Active}
-            </p>
+
+        {/* Active */}
+        <Card className="border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+          <CardContent className="flex items-center justify-between p-5">
+            <div>
+              <p className="text-sm font-medium text-slate-500">Active</p>
+              <p className="mt-2 text-2xl font-bold tracking-tight text-emerald-700 tabular-nums">
+                {statusCounts.Active}
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                Accounts enabled
+              </p>
+            </div>
+
+            <div className="relative flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+              <Users className="h-6 w-6" strokeWidth={1.8} />
+              <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-emerald-500 text-white">
+                <Check className="h-3 w-3" strokeWidth={3} />
+              </span>
+            </div>
           </CardContent>
         </Card>
-        <Card className="shadow-none">
-          <CardContent className="p-4">
-            <p className="text-xs font-medium text-slate-500">Inactive</p>
-            <p className="mt-1.5 font-display text-2xl font-bold text-slate-700 tabular-nums">
-              {statusCounts.Inactive}
-            </p>
+
+        {/* Inactive */}
+        <Card className="border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+          <CardContent className="flex items-center justify-between p-5">
+            <div>
+              <p className="text-sm font-medium text-slate-500">Inactive</p>
+              <p className="mt-2 text-2xl font-bold tracking-tight text-slate-700 tabular-nums">
+                {statusCounts.Inactive}
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                Accounts not active
+              </p>
+            </div>
+
+            <div className="relative flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+              <Users className="h-6 w-6" strokeWidth={1.8} />
+              <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-slate-500 text-white">
+                <Minus className="h-3 w-3" strokeWidth={3} />
+              </span>
+            </div>
           </CardContent>
         </Card>
-        <Card className="shadow-none">
-          <CardContent className="p-4">
-            <p className="text-xs font-medium text-slate-500">Suspended</p>
-            <p className="mt-1.5 font-display text-2xl font-bold text-rose-700 tabular-nums">
-              {statusCounts.Suspended}
-            </p>
+
+        {/* Suspended */}
+        <Card className="border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+          <CardContent className="flex items-center justify-between p-5">
+            <div>
+              <p className="text-sm font-medium text-slate-500">Suspended</p>
+              <p className="mt-2 text-2xl font-bold tracking-tight text-rose-700 tabular-nums">
+                {statusCounts.Suspended}
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                Access restricted
+              </p>
+            </div>
+
+            <div className="relative flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+              <Users className="h-6 w-6" strokeWidth={1.8} />
+              <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-rose-500 text-white">
+                <Ban className="h-3 w-3" strokeWidth={2.5} />
+              </span>
+            </div>
           </CardContent>
         </Card>
       </div>
 
-      <Card className="overflow-hidden py-0 shadow-none">
+      {/* Student Table and Filters */}
+      <Card className="overflow-hidden border border-emerald-100 py-0 shadow-sm">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="relative flex-1 max-w-md">
+          <div className="relative max-w-md flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+
             <Input
               type="text"
               aria-label="Search students"
@@ -301,9 +395,10 @@ export function StudentsPage() {
                 setPage(1);
               }}
               placeholder="Search by name, email, or student ID"
-              className="h-9 bg-slate-50/70 pl-9 text-xs"
+              className="h-10 bg-slate-50/70 pl-9 text-xs focus-visible:ring-emerald-500"
             />
           </div>
+
           <div className="flex flex-wrap items-center gap-2.5">
             <Select
               value={deptFilter}
@@ -314,7 +409,7 @@ export function StudentsPage() {
                 }
               }}
             >
-              <SelectTrigger aria-label="Filter by department" className="h-9 w-40 bg-white text-xs">
+              <SelectTrigger aria-label="Filter by department" className="h-10 w-40 bg-white text-xs">
                 <SelectValue>
                   {deptFilter === 'all' ? 'All departments' : deptFilter}
                 </SelectValue>
@@ -338,7 +433,7 @@ export function StudentsPage() {
                 }
               }}
             >
-              <SelectTrigger aria-label="Filter by year" className="h-9 w-32 bg-white text-xs">
+              <SelectTrigger aria-label="Filter by year" className="h-10 w-32 bg-white text-xs">
                 <SelectValue>
                   {yearFilter === 'all' ? 'All years' : `Year ${yearFilter}`}
                 </SelectValue>
@@ -361,7 +456,7 @@ export function StudentsPage() {
                 }
               }}
             >
-              <SelectTrigger aria-label="Filter by status" className="h-9 w-36 bg-white text-xs">
+              <SelectTrigger aria-label="Filter by status" className="h-10 w-36 bg-white text-xs">
                 <SelectValue>
                   {statusFilter === 'all' ? 'All status' : statusFilter}
                 </SelectValue>
@@ -377,10 +472,11 @@ export function StudentsPage() {
         </div>
 
         {selectedIds.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[var(--bx-accent-soft)] px-4 py-2.5 text-xs">
-            <span className="font-medium text-[var(--bx-accent-soft-text)] tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs">
+            <span className="font-medium text-emerald-800 tabular-nums">
               {selectedIds.length} student(s) selected
             </span>
+
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
@@ -395,6 +491,7 @@ export function StudentsPage() {
                 <UserCheck className="h-3.5 w-3.5" />
                 Activate
               </Button>
+
               <Button
                 type="button"
                 variant="outline"
@@ -408,6 +505,7 @@ export function StudentsPage() {
                 <UserX className="h-3.5 w-3.5" />
                 Suspend
               </Button>
+
               <Button
                 type="button"
                 variant="outline"
@@ -457,9 +555,10 @@ export function StudentsPage() {
                 <TableHead className="px-4 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
+
             <TableBody>
               {paginated.map((s) => (
-                <TableRow key={s.id}>
+                <TableRow key={s.id} className="transition-colors hover:bg-emerald-50/40">
                   <TableCell className="px-4 py-3">
                     <Checkbox
                       aria-label={`Select ${s.name}`}
@@ -467,36 +566,43 @@ export function StudentsPage() {
                       onCheckedChange={() => toggleRow(s.id)}
                     />
                   </TableCell>
+
                   <TableCell className="px-4 py-3">
                     <button
                       type="button"
                       onClick={() => setDrawerStudent(s)}
-                      className="flex items-center gap-3 text-left group cursor-pointer"
+                      className="group flex cursor-pointer items-center gap-3 text-left"
                     >
                       <AvatarMonogram name={s.name} size="sm" tone="slate" />
                       <div>
-                        <p className="font-semibold text-slate-900 group-hover:text-[var(--bx-accent-soft-text)]">
+                        <p className="font-semibold text-slate-900 transition-colors group-hover:text-emerald-700">
                           {s.name}
                         </p>
                         <p className="text-[11px] text-slate-500">{s.email}</p>
                       </div>
                     </button>
                   </TableCell>
+
                   <TableCell className="px-4 py-3 font-mono text-slate-700">
                     {s.studentId}
                   </TableCell>
+
                   <TableCell className="px-4 py-3 font-medium text-slate-700">
                     {s.departmentCode}
                   </TableCell>
+
                   <TableCell className="px-4 py-3 text-slate-600 tabular-nums">
                     Year {s.year}
                   </TableCell>
+
                   <TableCell className="px-4 py-3">
                     <StatusTag status={s.status} />
                   </TableCell>
+
                   <TableCell className="px-4 py-3 text-slate-500 tabular-nums">
                     {formatDisplayDate(s.joinedDate)}
                   </TableCell>
+
                   <TableCell className="px-4 py-3 text-right">
                     <DropdownMenu>
                       <DropdownMenuTrigger
@@ -511,6 +617,7 @@ export function StudentsPage() {
                       >
                         <MoreHorizontal className="h-4 w-4" />
                       </DropdownMenuTrigger>
+
                       <DropdownMenuContent align="end" className="w-44">
                         <DropdownMenuItem
                           onClick={() => setDrawerStudent(s)}
@@ -518,12 +625,14 @@ export function StudentsPage() {
                         >
                           View profile
                         </DropdownMenuItem>
+
                         <DropdownMenuItem
                           onClick={() => openEditModal(s)}
                           className="text-xs"
                         >
                           Edit details
                         </DropdownMenuItem>
+
                         {s.status !== 'Active' && (
                           <DropdownMenuItem
                             onClick={() => void setStudentStatus(s.id, 'Active')}
@@ -532,6 +641,7 @@ export function StudentsPage() {
                             Activate account
                           </DropdownMenuItem>
                         )}
+
                         {s.status !== 'Suspended' && (
                           <DropdownMenuItem
                             onClick={() => void setStudentStatus(s.id, 'Suspended')}
@@ -540,7 +650,9 @@ export function StudentsPage() {
                             Suspend account
                           </DropdownMenuItem>
                         )}
+
                         <DropdownMenuSeparator />
+
                         <DropdownMenuItem
                           variant="destructive"
                           onClick={() => void deleteStudents([s.id])}
@@ -567,6 +679,7 @@ export function StudentsPage() {
         />
       </Card>
 
+      {/* Add / Edit Student Dialog */}
       <Dialog
         open={effectiveAddModalOpen}
         onOpenChange={(open) => {
@@ -582,19 +695,22 @@ export function StudentsPage() {
               Provision institutional portal credentials and department enrollment.
             </DialogDescription>
           </DialogHeader>
+
           <form onSubmit={handleSaveStudent} className="space-y-4" noValidate>
             <div className="space-y-1.5">
-              <Label htmlFor="stu-name" className="text-xs">
-                Full name
-              </Label>
+              <Label htmlFor="stu-name" className="text-xs">Full name</Label>
               <Input
                 id="stu-name"
                 type="text"
                 value={formState.name}
-                onChange={(e) => setFormState((f) => ({ ...f, name: e.target.value }))}
+                onChange={(e) =>
+                  setFormState((f) => ({ ...f, name: e.target.value }))
+                }
                 placeholder="e.g. Karthikeya"
               />
-              {formErrors.name && <p className="text-xs text-rose-600">{formErrors.name}</p>}
+              {formErrors.name && (
+                <p className="text-xs text-rose-600">{formErrors.name}</p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -606,20 +722,25 @@ export function StudentsPage() {
                   id="stu-email"
                   type="email"
                   value={formState.email}
-                  onChange={(e) => setFormState((f) => ({ ...f, email: e.target.value }))}
+                  onChange={(e) =>
+                    setFormState((f) => ({ ...f, email: e.target.value }))
+                  }
                   placeholder="name@student.buildx.edu"
                 />
-                {formErrors.email && <p className="text-xs text-rose-600">{formErrors.email}</p>}
+                {formErrors.email && (
+                  <p className="text-xs text-rose-600">{formErrors.email}</p>
+                )}
               </div>
+
               <div className="space-y-1.5">
-                <Label htmlFor="stu-id" className="text-xs">
-                  Student ID
-                </Label>
+                <Label htmlFor="stu-id" className="text-xs">Student ID</Label>
                 <Input
                   id="stu-id"
                   type="text"
                   value={formState.studentId}
-                  onChange={(e) => setFormState((f) => ({ ...f, studentId: e.target.value }))}
+                  onChange={(e) =>
+                    setFormState((f) => ({ ...f, studentId: e.target.value }))
+                  }
                   placeholder="BX2026CS101"
                   className="font-mono"
                 />
@@ -631,9 +752,7 @@ export function StudentsPage() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
-                <Label htmlFor="stu-dept" className="text-xs">
-                  Department
-                </Label>
+                <Label htmlFor="stu-dept" className="text-xs">Department</Label>
                 <Select
                   value={formState.departmentCode}
                   onValueChange={(v) =>
@@ -654,13 +773,14 @@ export function StudentsPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="stu-year" className="text-xs">
-                  Academic year
-                </Label>
+                <Label htmlFor="stu-year" className="text-xs">Academic year</Label>
                 <Select
                   value={String(formState.year)}
                   onValueChange={(v) =>
-                    v && setFormState((f) => ({ ...f, year: Number(v) as 1 | 2 | 3 | 4 }))
+                    v && setFormState((f) => ({
+                      ...f,
+                      year: Number(v) as 1 | 2 | 3 | 4,
+                    }))
                   }
                 >
                   <SelectTrigger id="stu-year" className="w-full">
@@ -676,13 +796,14 @@ export function StudentsPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="stu-status" className="text-xs">
-                  Status
-                </Label>
+                <Label htmlFor="stu-status" className="text-xs">Status</Label>
                 <Select
                   value={formState.status}
                   onValueChange={(v) =>
-                    v && setFormState((f) => ({ ...f, status: v as AccountStatus }))
+                    v && setFormState((f) => ({
+                      ...f,
+                      status: v as AccountStatus,
+                    }))
                   }
                 >
                   <SelectTrigger id="stu-status" className="w-full">
@@ -705,7 +826,9 @@ export function StudentsPage() {
                 id="stu-phone"
                 type="text"
                 value={formState.phone}
-                onChange={(e) => setFormState((f) => ({ ...f, phone: e.target.value }))}
+                onChange={(e) =>
+                  setFormState((f) => ({ ...f, phone: e.target.value }))
+                }
                 placeholder="+91 98450 00000"
               />
             </div>
@@ -714,15 +837,27 @@ export function StudentsPage() {
               <Button type="button" variant="outline" onClick={closeAddModal}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={saving}>
-                {saving ? 'Saving…' : editingStudent ? 'Save changes' : 'Create student'}
+              <Button
+                type="submit"
+                disabled={saving}
+                className="bg-emerald-600 text-white hover:bg-emerald-700"
+              >
+                {saving
+                  ? 'Saving…'
+                  : editingStudent
+                    ? 'Save changes'
+                    : 'Create student'}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      <Sheet open={Boolean(drawerStudent)} onOpenChange={(open) => !open && setDrawerStudent(null)}>
+      {/* Student Profile Drawer */}
+      <Sheet
+        open={Boolean(drawerStudent)}
+        onOpenChange={(open) => !open && setDrawerStudent(null)}
+      >
         <SheetContent side="right" className="sm:max-w-md">
           <SheetHeader className="border-b border-slate-100 pb-4">
             <SheetTitle>{drawerStudent?.name ?? 'Student profile'}</SheetTitle>
@@ -730,14 +865,23 @@ export function StudentsPage() {
               {drawerStudent?.studentId}
             </SheetDescription>
           </SheetHeader>
+
           {drawerStudent && (
             <div className="space-y-6 p-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <AvatarMonogram name={drawerStudent.name} size="lg" tone="accent" />
+                  <AvatarMonogram
+                    name={drawerStudent.name}
+                    size="lg"
+                    tone="accent"
+                  />
                   <div>
-                    <p className="text-sm font-semibold text-slate-900">{drawerStudent.name}</p>
-                    <p className="text-xs text-slate-500">{drawerStudent.email}</p>
+                    <p className="text-sm font-semibold text-slate-900">
+                      {drawerStudent.name}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {drawerStudent.email}
+                    </p>
                   </div>
                 </div>
                 <StatusTag status={drawerStudent.status} />
@@ -746,26 +890,39 @@ export function StudentsPage() {
               <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/50 text-xs">
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Student ID</dt>
-                  <dd className="font-mono font-medium text-slate-900">{drawerStudent.studentId}</dd>
+                  <dd className="font-mono font-medium text-slate-900">
+                    {drawerStudent.studentId}
+                  </dd>
                 </div>
+
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Department</dt>
-                  <dd className="font-medium text-slate-900">{drawerStudent.departmentCode}</dd>
+                  <dd className="font-medium text-slate-900">
+                    {drawerStudent.departmentCode}
+                  </dd>
                 </div>
+
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Enrollment Year</dt>
-                  <dd className="font-medium text-slate-900">Year {drawerStudent.year}</dd>
+                  <dd className="font-medium text-slate-900">
+                    Year {drawerStudent.year}
+                  </dd>
                 </div>
+
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Current CGPA</dt>
-                  <dd className="font-mono font-medium text-slate-900">{drawerStudent.gpa ?? '8.5'}</dd>
+                  <dd className="font-mono font-medium text-slate-900">
+                    {drawerStudent.gpa ?? '8.5'}
+                  </dd>
                 </div>
+
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Submitted Projects</dt>
                   <dd className="font-mono font-medium text-slate-900">
                     {drawerStudent.projectsCount}
                   </dd>
                 </div>
+
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Joined</dt>
                   <dd className="font-medium text-slate-900">
@@ -787,19 +944,26 @@ export function StudentsPage() {
                 >
                   Edit profile
                 </Button>
+
                 <Button
                   type="button"
                   onClick={async () => {
                     const next: AccountStatus =
-                      drawerStudent.status === 'Active' ? 'Suspended' : 'Active';
+                      drawerStudent.status === 'Active'
+                        ? 'Suspended'
+                        : 'Active';
+
                     const ok = await setStudentStatus(drawerStudent.id, next);
+
                     if (ok) {
                       setDrawerStudent({ ...drawerStudent, status: next });
                     }
                   }}
-                  className="flex-1 text-xs"
+                  className="flex-1 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
                 >
-                  {drawerStudent.status === 'Active' ? 'Suspend account' : 'Activate account'}
+                  {drawerStudent.status === 'Active'
+                    ? 'Suspend account'
+                    : 'Activate account'}
                 </Button>
               </div>
             </div>
