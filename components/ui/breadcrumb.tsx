@@ -70,9 +70,13 @@ export function BreadcrumbPage({
   );
 }
 
-export function BreadcrumbSeparator() {
+export function BreadcrumbSeparator({ className }: { className?: string }) {
   return (
-    <li role="presentation" aria-hidden="true" className="text-slate-400">
+    <li
+      role="presentation"
+      aria-hidden="true"
+      className={cn('text-slate-400', className)}
+    >
       <ChevronRight className="h-3.5 w-3.5" />
     </li>
   );
