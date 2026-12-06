@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateComposeMailInput } from '@/lib/analytics';
 import { guardMutation } from '@/lib/api-guard';
+import { resolveVerifiedAttachmentsOnServer } from '@/lib/email-attachments';
 import {
   saveOrUpdateDraftOnServer,
   sendMailComposeOnServer,
 } from '@/lib/server-store';
-import type { MailRecipientRef } from '@/types/buildx';
+import type { EmailAttachmentMeta, MailRecipientRef } from '@/types/buildx';
 
 export async function POST(req: NextRequest) {
   const denied = guardMutation(req);
@@ -22,6 +23,7 @@ export async function POST(req: NextRequest) {
       inReplyToId?: string;
       category?: string;
       projectCode?: string;
+      attachments?: EmailAttachmentMeta[];
     };
 
     const action = body.action === 'save_draft' ? 'save_draft' : 'send';
@@ -42,6 +44,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ errors: validation.errors }, { status: 400 });
     }
 
+    const attachmentCheck = await resolveVerifiedAttachmentsOnServer(body.attachments);
+    if (attachmentCheck.error) {
+      return NextResponse.json({ error: attachmentCheck.error }, { status: 400 });
+    }
+
     if (action === 'save_draft') {
       const result = await saveOrUpdateDraftOnServer({
         draftId: body.draftId,
@@ -49,6 +56,7 @@ export async function POST(req: NextRequest) {
         subject,
         body: messageBody,
         projectCode: body.projectCode,
+        attachments: attachmentCheck.attachments,
       });
       return NextResponse.json(result);
     }
@@ -61,6 +69,7 @@ export async function POST(req: NextRequest) {
       inReplyToId: body.inReplyToId,
       category: body.category,
       projectCode: body.projectCode,
+      attachments: attachmentCheck.attachments,
     });
     return NextResponse.json(result);
   } catch {

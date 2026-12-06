@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { guardMutation } from '@/lib/api-guard';
-import { applyProjectDecision } from '@/lib/server-store';
+import { requireAuth } from '@/lib/api-guard';
+import { applyProjectDecision, getPublicBuildXState } from '@/lib/server-store';
 import type { ProjectStatus } from '@/types/buildx';
 
 const ALLOWED_STATUSES: ProjectStatus[] = [
@@ -15,8 +15,11 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = guardMutation(req);
-  if (denied) return denied;
+  const auth = requireAuth(req, {
+    requireOrigin: true,
+    allowedRoles: ['super_admin', 'admin', 'principal', 'hod'],
+  });
+  if (auth.errorResponse) return auth.errorResponse;
   const { id } = await context.params;
 
   try {
@@ -40,7 +43,28 @@ export async function POST(
       );
     }
 
-    const result = await applyProjectDecision(id, body.status, cleanNote || undefined);
+    const currentState = await getPublicBuildXState(auth.user);
+    const project = currentState.projects.find((p) => p.id === id);
+    if (!project) {
+      return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
+    }
+    if (
+      auth.user.role === 'hod' &&
+      auth.user.departmentCode &&
+      project.departmentCode !== auth.user.departmentCode
+    ) {
+      return NextResponse.json(
+        { error: 'HOD accounts can only review projects within their assigned department.' },
+        { status: 403 },
+      );
+    }
+
+    const result = await applyProjectDecision(
+      id,
+      body.status,
+      cleanNote || undefined,
+      auth.user,
+    );
     if (!result) {
       return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
     }

@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { guardMutation } from '@/lib/api-guard';
-import { appendProjectComment } from '@/lib/server-store';
+import { requireAuth } from '@/lib/api-guard';
+import { isStudentAssociatedWithProject } from '@/lib/permissions';
+import { appendProjectComment, getPublicBuildXState } from '@/lib/server-store';
 
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = guardMutation(req);
-  if (denied) return denied;
+  const auth = requireAuth(req, { requireOrigin: true });
+  if (auth.errorResponse) return auth.errorResponse;
   const { id } = await context.params;
 
   try {
@@ -16,7 +17,33 @@ export async function POST(
     if (!text) {
       return NextResponse.json({ error: 'Comment text is required.' }, { status: 400 });
     }
-    const state = await appendProjectComment(id, text);
+
+    const currentState = await getPublicBuildXState(auth.user);
+    const project = currentState.projects.find((p) => p.id === id);
+    if (!project) {
+      return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
+    }
+    if (
+      auth.user.role === 'hod' &&
+      auth.user.departmentCode &&
+      project.departmentCode !== auth.user.departmentCode
+    ) {
+      return NextResponse.json(
+        { error: 'HOD accounts can only comment on projects in their own department.' },
+        { status: 403 },
+      );
+    }
+    if (
+      auth.user.role === 'student' &&
+      !isStudentAssociatedWithProject(auth.user, project)
+    ) {
+      return NextResponse.json(
+        { error: 'You can only comment on your own project submissions.' },
+        { status: 403 },
+      );
+    }
+
+    const state = await appendProjectComment(id, text, auth.user);
     if (!state) {
       return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
     }

@@ -2,9 +2,9 @@
 @import "tw-animate-css";
 
 :root {
-  --font-display: var(--font-plus-jakarta), "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-sans: var(--font-dm-sans), "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --bx-accent: #1a73e8;
   --bx-accent-hover: #1557b0;
@@ -45,10 +45,10 @@
 }
 
 [data-page="students"] {
-  --bx-accent: #4f46e5;
-  --bx-accent-hover: #4338ca;
+  --bx-accent: #4338ca;
+  --bx-accent-hover: #3730a3;
   --bx-accent-soft: #eef2ff;
-  --bx-accent-soft-text: #3730a3;
+  --bx-accent-soft-text: #312e81;
   --bx-accent-border: #c7d2fe;
   --bx-surface-tint: #f5f7ff;
 }
@@ -59,25 +59,25 @@
   --bx-accent-soft: #f0fdfa;
   --bx-accent-soft-text: #115e59;
   --bx-accent-border: #99f6e4;
-  --bx-surface-tint: #f3fdfa;
+  --bx-surface-tint: #f2fcfa;
 }
 
 [data-page="principals"] {
   --bx-accent: #6d28d9;
   --bx-accent-hover: #5b21b6;
   --bx-accent-soft: #f5f3ff;
-  --bx-accent-soft-text: #5b21b6;
+  --bx-accent-soft-text: #4c1d95;
   --bx-accent-border: #ddd6fe;
-  --bx-surface-tint: #f8f6ff;
+  --bx-surface-tint: #f8f5ff;
 }
 
 [data-page="projects"] {
-  --bx-accent: #b45309;
-  --bx-accent-hover: #92400e;
-  --bx-accent-soft: #fffbeb;
-  --bx-accent-soft-text: #92400e;
-  --bx-accent-border: #fde68a;
-  --bx-surface-tint: #fffdf5;
+  --bx-accent: #c2410c;
+  --bx-accent-hover: #9a3412;
+  --bx-accent-soft: #fff7ed;
+  --bx-accent-soft-text: #9a3412;
+  --bx-accent-border: #fed7aa;
+  --bx-surface-tint: #fffaf5;
 }
 
 [data-page="reports"] {
@@ -89,6 +89,15 @@
   --bx-surface-tint: #f2fcf7;
 }
 
+[data-page="logs"] {
+  --bx-accent: #0e7490;
+  --bx-accent-hover: #155e75;
+  --bx-accent-soft: #ecfeff;
+  --bx-accent-soft-text: #155e75;
+  --bx-accent-border: #a5f3fc;
+  --bx-surface-tint: #f3feff;
+}
+
 [data-page="email"] {
   --bx-accent: #be123c;
   --bx-accent-hover: #9f1239;
@@ -98,6 +107,15 @@
   --bx-surface-tint: #fff7f8;
 }
 
+[data-page="tickets"] {
+  --bx-accent: #0369a1;
+  --bx-accent-hover: #075985;
+  --bx-accent-soft: #e0f2fe;
+  --bx-accent-soft-text: #075985;
+  --bx-accent-border: #bae6fd;
+  --bx-surface-tint: #f0f9ff;
+}
+
 [data-page="settings"] {
   --bx-accent: #334155;
   --bx-accent-hover: #1e293b;
@@ -105,15 +123,6 @@
   --bx-accent-soft-text: #1e293b;
   --bx-accent-border: #cbd5e1;
   --bx-surface-tint: #f8fafc;
-}
-
-[data-page="logs"] {
-  --bx-accent: #0e7490;
-  --bx-accent-hover: #155e75;
-  --bx-accent-soft: #ecfeff;
-  --bx-accent-soft-text: #155e75;
-  --bx-accent-border: #a5f3fc;
-  --bx-surface-tint: #f3feff;
 }
 
 @layer base {
@@ -142,7 +151,7 @@
 }
 
 .bx-page-banner {
-  background-color: var(--bx-surface-tint);
+  background: linear-gradient(110deg, var(--bx-surface-tint) 0%, #ffffff 72%);
   border-color: var(--bx-accent-border);
 }
 
@@ -150,6 +159,29 @@
   background-color: var(--bx-accent-soft);
   color: var(--bx-accent-soft-text);
   border-color: var(--bx-accent-border);
+}
+
+.bx-accent-icon {
+  background-color: var(--bx-accent-soft);
+  color: var(--bx-accent-soft-text);
+  border-color: var(--bx-accent-border);
+}
+
+.bx-accent-btn {
+  background-color: var(--bx-accent);
+  color: #ffffff;
+}
+.bx-accent-btn:hover {
+  background-color: var(--bx-accent-hover);
+}
+
+.bx-accent-outline-btn {
+  border-color: var(--bx-accent-border);
+  background-color: #ffffff;
+  color: var(--bx-accent-soft-text);
+}
+.bx-accent-outline-btn:hover {
+  background-color: var(--bx-accent-soft);
 }
 
 @media (prefers-reduced-motion: reduce) {

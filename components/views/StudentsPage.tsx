@@ -11,9 +11,7 @@ import {
   UserCheck,
   UserX,
   Users,
-  Check,
-  Minus,
-  Ban,
+  ShieldAlert,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -253,15 +251,14 @@ export function StudentsPage() {
 
   return (
     <div className="space-y-6">
-
-      {/* Page Header - Green Theme */}
-      <Card className="overflow-hidden border border-emerald-200/80 bg-gradient-to-r from-emerald-50 via-white to-green-50 shadow-none">
+      {/* Page Header - Indigo Theme */}
+      <Card className="bx-page-banner overflow-hidden border shadow-none">
         <CardContent className="flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-emerald-900">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
               Students &amp; Accounts
             </h1>
-            <p className="mt-1 text-sm text-emerald-700/80">
+            <p className="mt-1 text-sm text-slate-600">
               Manage student portal enrollment, account access, and status controls.
             </p>
           </div>
@@ -271,7 +268,7 @@ export function StudentsPage() {
               type="button"
               variant="outline"
               onClick={handleExportCsv}
-              className="gap-2 border-emerald-200 bg-white text-xs text-emerald-800 hover:bg-emerald-50"
+              className="bx-accent-outline-btn gap-2 text-xs"
             >
               <Download className="h-4 w-4" />
               Export CSV
@@ -280,7 +277,7 @@ export function StudentsPage() {
             <Button
               type="button"
               onClick={openAddModal}
-              className="gap-2 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
+              className="bx-accent-btn gap-2 text-xs"
             >
               <Plus className="h-4 w-4" />
               Add student
@@ -291,97 +288,87 @@ export function StudentsPage() {
 
       {/* Statistics Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
         {/* Total Students */}
-        <Card className="border-emerald-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+        <Card className="border border-slate-200 bg-white shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
           <CardContent className="flex items-center justify-between p-5">
             <div>
-              <p className="text-sm font-medium text-slate-500">
+              <p className="text-xs font-medium text-slate-500">
                 Total Students
               </p>
-              <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+              <p className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
                 {state.students.length}
               </p>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 text-xs text-slate-500">
                 Registered accounts
               </p>
             </div>
 
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-              <Users className="h-6 w-6" strokeWidth={1.8} />
+            <div className="bx-accent-icon flex h-10 w-10 items-center justify-center rounded-xl border">
+              <Users className="h-4 w-4" />
             </div>
           </CardContent>
         </Card>
 
         {/* Active */}
-        <Card className="border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+        <Card className="border border-slate-200 bg-white shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
           <CardContent className="flex items-center justify-between p-5">
             <div>
-              <p className="text-sm font-medium text-slate-500">Active</p>
-              <p className="mt-2 text-2xl font-bold tracking-tight text-emerald-700 tabular-nums">
+              <p className="text-xs font-medium text-slate-500">Active</p>
+              <p className="mt-2 font-display text-2xl font-bold tracking-tight text-emerald-700 tabular-nums">
                 {statusCounts.Active}
               </p>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 text-xs text-slate-500">
                 Accounts enabled
               </p>
             </div>
 
-            <div className="relative flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-              <Users className="h-6 w-6" strokeWidth={1.8} />
-              <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-emerald-500 text-white">
-                <Check className="h-3 w-3" strokeWidth={3} />
-              </span>
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700">
+              <UserCheck className="h-4 w-4" />
             </div>
           </CardContent>
         </Card>
 
         {/* Inactive */}
-        <Card className="border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+        <Card className="border border-slate-200 bg-white shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
           <CardContent className="flex items-center justify-between p-5">
             <div>
-              <p className="text-sm font-medium text-slate-500">Inactive</p>
-              <p className="mt-2 text-2xl font-bold tracking-tight text-slate-700 tabular-nums">
+              <p className="text-xs font-medium text-slate-500">Inactive</p>
+              <p className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-700 tabular-nums">
                 {statusCounts.Inactive}
               </p>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 text-xs text-slate-500">
                 Accounts not active
               </p>
             </div>
 
-            <div className="relative flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
-              <Users className="h-6 w-6" strokeWidth={1.8} />
-              <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-slate-500 text-white">
-                <Minus className="h-3 w-3" strokeWidth={3} />
-              </span>
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-600">
+              <UserX className="h-4 w-4" />
             </div>
           </CardContent>
         </Card>
 
         {/* Suspended */}
-        <Card className="border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+        <Card className="border border-slate-200 bg-white shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
           <CardContent className="flex items-center justify-between p-5">
             <div>
-              <p className="text-sm font-medium text-slate-500">Suspended</p>
-              <p className="mt-2 text-2xl font-bold tracking-tight text-rose-700 tabular-nums">
+              <p className="text-xs font-medium text-slate-500">Suspended</p>
+              <p className="mt-2 font-display text-2xl font-bold tracking-tight text-rose-700 tabular-nums">
                 {statusCounts.Suspended}
               </p>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 text-xs text-slate-500">
                 Access restricted
               </p>
             </div>
 
-            <div className="relative flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
-              <Users className="h-6 w-6" strokeWidth={1.8} />
-              <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-rose-500 text-white">
-                <Ban className="h-3 w-3" strokeWidth={2.5} />
-              </span>
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700">
+              <ShieldAlert className="h-4 w-4" />
             </div>
           </CardContent>
         </Card>
       </div>
 
       {/* Student Table and Filters */}
-      <Card className="overflow-hidden border border-emerald-100 py-0 shadow-sm">
+      <Card className="overflow-hidden border border-slate-200 bg-white py-0 shadow-none">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative max-w-md flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -395,7 +382,7 @@ export function StudentsPage() {
                 setPage(1);
               }}
               placeholder="Search by name, email, or student ID"
-              className="h-10 bg-slate-50/70 pl-9 text-xs focus-visible:ring-emerald-500"
+              className="h-10 bg-slate-50/70 pl-9 text-xs"
             />
           </div>
 
@@ -472,8 +459,8 @@ export function StudentsPage() {
         </div>
 
         {selectedIds.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs">
-            <span className="font-medium text-emerald-800 tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] px-4 py-2.5 text-xs">
+            <span className="font-medium text-[var(--bx-accent-soft-text)] tabular-nums">
               {selectedIds.length} student(s) selected
             </span>
 
@@ -558,7 +545,7 @@ export function StudentsPage() {
 
             <TableBody>
               {paginated.map((s) => (
-                <TableRow key={s.id} className="transition-colors hover:bg-emerald-50/40">
+                <TableRow key={s.id} className="transition-colors hover:bg-[var(--bx-surface-tint)]">
                   <TableCell className="px-4 py-3">
                     <Checkbox
                       aria-label={`Select ${s.name}`}
@@ -573,9 +560,9 @@ export function StudentsPage() {
                       onClick={() => setDrawerStudent(s)}
                       className="group flex cursor-pointer items-center gap-3 text-left"
                     >
-                      <AvatarMonogram name={s.name} size="sm" tone="slate" />
+                      <AvatarMonogram name={s.name} size="sm" tone="accent" />
                       <div>
-                        <p className="font-semibold text-slate-900 transition-colors group-hover:text-emerald-700">
+                        <p className="font-semibold text-slate-900 transition-colors group-hover:text-[var(--bx-accent-soft-text)]">
                           {s.name}
                         </p>
                         <p className="text-[11px] text-slate-500">{s.email}</p>
@@ -840,7 +827,7 @@ export function StudentsPage() {
               <Button
                 type="submit"
                 disabled={saving}
-                className="bg-emerald-600 text-white hover:bg-emerald-700"
+                className="bx-accent-btn text-xs"
               >
                 {saving
                   ? 'Saving…'
@@ -959,7 +946,7 @@ export function StudentsPage() {
                       setDrawerStudent({ ...drawerStudent, status: next });
                     }
                   }}
-                  className="flex-1 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
+                  className="bx-accent-btn flex-1 text-xs"
                 >
                   {drawerStudent.status === 'Active'
                     ? 'Suspend account'

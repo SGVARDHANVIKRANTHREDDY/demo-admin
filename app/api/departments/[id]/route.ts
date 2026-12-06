@@ -43,8 +43,23 @@ export async function PATCH(
       return NextResponse.json({ state });
     }
 
-    if (body.patch) {
-      const state = await updateDepartmentRecord(id, { mode: 'patch', patch: body.patch });
+    if (body.patch && typeof body.patch === 'object') {
+      const safePatch: Partial<Department> = {};
+      if (typeof body.patch.name === 'string' && body.patch.name.trim()) {
+        safePatch.name = body.patch.name.trim();
+      }
+      if (typeof body.patch.building === 'string' && body.patch.building.trim()) {
+        safePatch.building = body.patch.building.trim();
+      }
+      if (
+        typeof body.patch.establishedYear === 'number' &&
+        Number.isFinite(body.patch.establishedYear) &&
+        body.patch.establishedYear >= 1900 &&
+        body.patch.establishedYear <= 2030
+      ) {
+        safePatch.establishedYear = body.patch.establishedYear;
+      }
+      const state = await updateDepartmentRecord(id, { mode: 'patch', patch: safePatch });
       if (!state) return NextResponse.json({ error: 'Department not found.' }, { status: 404 });
       return NextResponse.json({ state });
     }

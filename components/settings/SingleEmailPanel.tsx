@@ -31,6 +31,10 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBuildX } from '@/context/BuildXContext';
+import {
+  EmailAttachmentList,
+  EmailAttachmentsBar,
+} from '@/components/settings/EmailAttachmentsBar';
 import { ProjectSearchPicker } from '@/components/settings/ProjectSearchPicker';
 import {
   buildRoleFormattedDispatches,
@@ -41,6 +45,7 @@ import {
   validateBulkEmailInput,
   type DirectoryRecipient,
 } from '@/lib/analytics';
+import type { EmailAttachmentMeta } from '@/types/buildx';
 
 type RoleFilter = 'All' | 'HOD' | 'Principal' | 'Student';
 
@@ -48,10 +53,22 @@ export function SingleEmailPanel({
   senderName,
   senderEmail,
   smtpHost,
+  subject: controlledSubject,
+  body: controlledBody,
+  onSubjectChange,
+  onBodyChange,
+  appliedTemplateTitle,
+  onDismissTemplate,
 }: {
   senderName: string;
   senderEmail: string;
   smtpHost: string;
+  subject?: string;
+  body?: string;
+  onSubjectChange?: (value: string) => void;
+  onBodyChange?: (value: string) => void;
+  appliedTemplateTitle?: string | null;
+  onDismissTemplate?: () => void;
 }) {
   const { state, sendBulkEmail } = useBuildX();
   const platformName = state.settings.general.platformName;
@@ -63,8 +80,13 @@ export function SingleEmailPanel({
   const [pickerQuery, setPickerQuery] = useState('');
   const [pickerRole, setPickerRole] = useState<RoleFilter>('All');
   const [pickerProjectId, setPickerProjectId] = useState<string>('all');
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
+  const [localSubject, setLocalSubject] = useState('');
+  const [localBody, setLocalBody] = useState('');
+  const subject = controlledSubject ?? localSubject;
+  const body = controlledBody ?? localBody;
+  const setSubject = onSubjectChange ?? setLocalSubject;
+  const setBody = onBodyChange ?? setLocalBody;
+  const [attachments, setAttachments] = useState<EmailAttachmentMeta[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [previewRoleTab, setPreviewRoleTab] = useState<string>('Student');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -189,12 +211,15 @@ export function SingleEmailPanel({
       body,
       audienceSummary,
       recipients: selectedRecipients,
+      attachments,
     });
     setSending(false);
     if (ok) {
       setConfirmOpen(false);
       setSubject('');
       setBody('');
+      setAttachments([]);
+      onDismissTemplate?.();
       setSelectedIds([]);
       setErrors({});
     }
@@ -289,6 +314,27 @@ export function SingleEmailPanel({
             </div>
 
             <div className="space-y-4 border-t border-slate-100 pt-4">
+              {appliedTemplateTitle && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] px-3 py-2 text-xs">
+                  <span className="text-slate-700">
+                    Loaded from template:{' '}
+                    <strong className="font-semibold text-[var(--bx-accent-soft-text)]">
+                      {appliedTemplateTitle}
+                    </strong>
+                  </span>
+                  {onDismissTemplate && (
+                    <button
+                      type="button"
+                      aria-label="Dismiss loaded template notice"
+                      onClick={onDismissTemplate}
+                      className="rounded p-0.5 text-slate-500 hover:bg-white hover:text-slate-800 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <Label htmlFor="single-subject" className="text-xs">
                   Subject
@@ -322,6 +368,13 @@ export function SingleEmailPanel({
                 />
                 {errors.body && <p className="text-xs text-rose-600">{errors.body}</p>}
               </div>
+
+              <EmailAttachmentsBar
+                attachments={attachments}
+                onChange={setAttachments}
+                inputId="single-attachments-input"
+                disabled={sending}
+              />
 
               {sampleRecipientForPreview && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
@@ -382,6 +435,8 @@ export function SingleEmailPanel({
                 onClick={() => {
                   setSubject('');
                   setBody('');
+                  setAttachments([]);
+                  onDismissTemplate?.();
                   setSelectedIds([]);
                   setErrors({});
                 }}
@@ -604,6 +659,8 @@ export function SingleEmailPanel({
                 <span className="font-mono text-slate-700">{senderEmail}</span>
               </div>
             </div>
+
+            <EmailAttachmentList attachments={attachments} allowDownload={false} />
 
             {plannedDispatch.rolePreviews.length > 0 && (
               <div className="space-y-2">

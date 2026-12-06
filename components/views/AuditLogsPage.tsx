@@ -60,6 +60,12 @@ const ACTION_OPTIONS: ('all' | AuditActionType)[] = [
   'Settings Updated',
   'Email Sent',
   'Access & Roles',
+  'Ticket Created',
+  'Ticket Assigned',
+  'Ticket Updated',
+  'Ticket Resolved',
+  'Ticket Closed',
+  'Ticket Reopened',
 ];
 
 function formatScopeLabel(scope: AuditLogScope): string {

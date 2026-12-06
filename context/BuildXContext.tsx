@@ -16,13 +16,19 @@ import type {
   AccountStatus,
   BuildXState,
   Department,
+  EmailAttachmentMeta,
+  EmailTemplate,
+  EmailTemplateCategory,
   MailMessage,
   MailRecipientRef,
   PlatformSettings,
   Principal,
   ProjectStatus,
+  ProjectSubmission,
   RoleId,
   Student,
+  TicketRecord,
+  UserAccount,
 } from '@/types/buildx';
 
 export type PagePaletteKey =
@@ -34,6 +40,7 @@ export type PagePaletteKey =
   | 'reports'
   | 'logs'
   | 'email'
+  | 'tickets'
   | 'settings';
 
 export function getPageKeyFromRoute(route: string): PagePaletteKey {
@@ -44,6 +51,7 @@ export function getPageKeyFromRoute(route: string): PagePaletteKey {
   if (route === '/reports') return 'reports';
   if (route === '/logs') return 'logs';
   if (route === '/email') return 'email';
+  if (route === '/tickets' || route.startsWith('/tickets/')) return 'tickets';
   if (route === '/settings') return 'settings';
   return 'dashboard';
 }
@@ -65,6 +73,10 @@ interface ApiStateResponse {
   recipientsCount?: number;
   message?: string | MailMessage;
   draft?: MailMessage;
+  template?: EmailTemplate;
+  user?: UserAccount;
+  project?: ProjectSubmission;
+  linkedTicket?: TicketRecord;
 }
 
 interface BuildXContextValue {
@@ -102,6 +114,23 @@ interface BuildXContextValue {
   // Project operations
   updateProjectStatus: (id: string, status: ProjectStatus, note?: string) => Promise<boolean>;
   addProjectComment: (projectId: string, text: string) => Promise<boolean>;
+  createProjectSubmission: (input: {
+    title: string;
+    category: string;
+    departmentCode: string;
+    supervisor?: string;
+    abstract: string;
+    documentName?: string;
+    documentSummary?: string;
+  }) => Promise<{ ok: boolean; project?: ProjectSubmission; linkedTicket?: TicketRecord }>;
+  submitProjectRevision: (
+    projectId: string,
+    input: {
+      documentName: string;
+      documentSummary: string;
+      revisionNote: string;
+    },
+  ) => Promise<{ ok: boolean; linkedTicket?: TicketRecord }>;
   // Settings & Email
   updateSettings: <K extends keyof PlatformSettings>(
     section: K,
@@ -114,7 +143,16 @@ interface BuildXContextValue {
     audienceSummary: string;
     recipients: BulkEmailRecipient[];
     invalidEmails?: string[];
+    attachments?: EmailAttachmentMeta[];
   }) => Promise<boolean>;
+  createEmailTemplate: (input: {
+    title: string;
+    category: EmailTemplateCategory;
+    description: string;
+    subject: string;
+    body: string;
+  }) => Promise<{ ok: boolean; template?: EmailTemplate; errors?: Record<string, string> }>;
+  deleteEmailTemplate: (id: string) => Promise<boolean>;
   testSmtpSettings: (config: PlatformSettings['email']) => Promise<boolean>;
   mutateMail: (
     id: string,
@@ -147,6 +185,7 @@ interface BuildXContextValue {
     inReplyToId?: string;
     category?: string;
     projectCode?: string;
+    attachments?: EmailAttachmentMeta[];
   }) => Promise<{ ok: boolean; message?: MailMessage; errors?: Record<string, string> }>;
   saveMailDraft: (input: {
     draftId?: string;
@@ -155,6 +194,7 @@ interface BuildXContextValue {
     subject: string;
     body: string;
     projectCode?: string;
+    attachments?: EmailAttachmentMeta[];
   }) => Promise<{ ok: boolean; draft?: MailMessage; errors?: Record<string, string> }>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
@@ -162,7 +202,10 @@ interface BuildXContextValue {
   resetWorkspaceData: () => Promise<void>;
   isSignedOut: boolean;
   signOut: () => Promise<void>;
-  resumeSession: (password?: string) => Promise<{ ok: boolean; error?: string }>;
+  resumeSession: (
+    password?: string,
+    identifier?: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
   changePassword: (newPassword: string, confirmPassword: string) => Promise<boolean>;
 }
 
@@ -227,11 +270,14 @@ export function BuildXProvider({
       '/reports': `Reports & Analytics · ${state.settings.general.platformName} Admin`,
       '/logs': `Audit Logs · ${state.settings.general.platformName} Admin`,
       '/email': `Email Management · ${state.settings.general.platformName} Admin`,
+      '/tickets': `Ticket Management · ${state.settings.general.platformName} Admin`,
       '/settings': `Platform Settings · ${state.settings.general.platformName} Admin`,
     };
     document.title = route.startsWith('/projects/')
       ? `Project Review · ${state.settings.general.platformName} Admin`
-      : routeTitles[route] ?? `${state.settings.general.platformName} Admin Console`;
+      : route.startsWith('/tickets/')
+        ? `Ticket Detail · ${state.settings.general.platformName} Admin`
+        : routeTitles[route] ?? `${state.settings.general.platformName} Admin Console`;
   }, [route, state.settings.general.platformName]);
 
   useEffect(() => {
@@ -495,6 +541,60 @@ export function BuildXProvider({
     [mutateApi, showToast],
   );
 
+  const createProjectSubmission = useCallback(
+    async (input: {
+      title: string;
+      category: string;
+      departmentCode: string;
+      supervisor?: string;
+      abstract: string;
+      documentName?: string;
+      documentSummary?: string;
+    }) => {
+      const data = await mutateApi('/api/projects', 'POST', input);
+      if (!data) return { ok: false };
+      showToast(
+        data.linkedTicket
+          ? `Project submitted and linked ticket ${data.linkedTicket.ticketNumber} created.`
+          : 'Project submitted.',
+      );
+      return {
+        ok: true,
+        project: data.project,
+        linkedTicket: data.linkedTicket,
+      };
+    },
+    [mutateApi, showToast],
+  );
+
+  const submitProjectRevision = useCallback(
+    async (
+      projectId: string,
+      input: {
+        documentName: string;
+        documentSummary: string;
+        revisionNote: string;
+      },
+    ) => {
+      const data = await mutateApi(
+        `/api/projects/${encodeURIComponent(projectId)}/revise`,
+        'POST',
+        input,
+      );
+      if (!data) return { ok: false };
+      showToast(
+        data.linkedTicket
+          ? `Revision uploaded and linked ticket ${data.linkedTicket.ticketNumber} updated.`
+          : 'Revision uploaded.',
+      );
+      return {
+        ok: true,
+        linkedTicket: data.linkedTicket,
+      };
+    },
+    [mutateApi, showToast],
+  );
+
   const updateSettings = useCallback(
     async <K extends keyof PlatformSettings>(
       section: K,
@@ -516,12 +616,58 @@ export function BuildXProvider({
       audienceSummary: string;
       recipients: BulkEmailRecipient[];
       invalidEmails?: string[];
+      attachments?: EmailAttachmentMeta[];
     }) => {
       const data = await mutateApi('/api/email/send', 'POST', input);
       if (!data) return false;
+      const attCount = input.attachments?.length ?? 0;
       showToast(
-        `Formal email "${input.subject.trim()}" dispatched to ${input.recipients.length} recipient(s).`,
+        attCount > 0
+          ? `Formal email "${input.subject.trim()}" with ${attCount} attachment(s) dispatched to ${input.recipients.length} recipient(s).`
+          : `Formal email "${input.subject.trim()}" dispatched to ${input.recipients.length} recipient(s).`,
       );
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const createEmailTemplate = useCallback(
+    async (input: {
+      title: string;
+      category: EmailTemplateCategory;
+      description: string;
+      subject: string;
+      body: string;
+    }): Promise<{ ok: boolean; template?: EmailTemplate; errors?: Record<string, string> }> => {
+      try {
+        const res = await fetch('/api/email/templates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        const data = (await res.json()) as ApiStateResponse;
+        if (!res.ok) {
+          if (res.status === 401) setIsSignedOut(true);
+          const firstFieldErr = data.errors ? Object.values(data.errors)[0] : undefined;
+          showToast(data.error ?? firstFieldErr ?? 'Failed to save template.', 'error');
+          return { ok: false, errors: data.errors };
+        }
+        if (data.state) setState(data.state);
+        showToast(`Template "${input.title.trim()}" added to existing templates.`);
+        return { ok: true, template: data.template };
+      } catch {
+        showToast('Network error saving email template.', 'error');
+        return { ok: false };
+      }
+    },
+    [showToast],
+  );
+
+  const deleteEmailTemplate = useCallback(
+    async (id: string) => {
+      const data = await mutateApi(`/api/email/templates/${encodeURIComponent(id)}`, 'DELETE');
+      if (!data) return false;
+      showToast('Email template removed.', 'info');
       return true;
     },
     [mutateApi, showToast],
@@ -603,6 +749,7 @@ export function BuildXProvider({
       inReplyToId?: string;
       category?: string;
       projectCode?: string;
+      attachments?: EmailAttachmentMeta[];
     }): Promise<{ ok: boolean; message?: MailMessage; errors?: Record<string, string> }> => {
       try {
         const res = await fetch('/api/mail/compose', {
@@ -618,8 +765,11 @@ export function BuildXProvider({
           return { ok: false, errors: data.errors };
         }
         if (data.state) setState(data.state);
+        const attCount = input.attachments?.length ?? 0;
         showToast(
-          `Email "${input.subject.trim()}" sent to ${input.to.length} recipient(s).`,
+          attCount > 0
+            ? `Email "${input.subject.trim()}" with ${attCount} attachment(s) sent to ${input.to.length} recipient(s).`
+            : `Email "${input.subject.trim()}" sent to ${input.to.length} recipient(s).`,
         );
         return {
           ok: true,
@@ -641,6 +791,7 @@ export function BuildXProvider({
       subject: string;
       body: string;
       projectCode?: string;
+      attachments?: EmailAttachmentMeta[];
     }): Promise<{ ok: boolean; draft?: MailMessage; errors?: Record<string, string> }> => {
       try {
         const res = await fetch('/api/mail/compose', {
@@ -706,12 +857,15 @@ export function BuildXProvider({
   }, [mutateApi, showToast]);
 
   const resumeSession = useCallback(
-    async (password?: string): Promise<{ ok: boolean; error?: string }> => {
+    async (
+      password?: string,
+      identifier?: string,
+    ): Promise<{ ok: boolean; error?: string }> => {
       try {
         const res = await fetch('/api/auth/signin', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password }),
+          body: JSON.stringify({ password, identifier }),
         });
         const data = (await res.json()) as ApiStateResponse;
         if (!res.ok) {
@@ -723,7 +877,8 @@ export function BuildXProvider({
           setState(data.state);
         }
         setIsSignedOut(false);
-        showToast('Welcome back, Surya.');
+        const signedInName = data.user?.name ?? data.state?.currentUser?.name ?? 'User';
+        showToast(`Signed in as ${signedInName}.`);
         return { ok: true };
       } catch {
         const err = 'Unable to sign in right now.';
@@ -779,8 +934,12 @@ export function BuildXProvider({
       deletePrincipal,
       updateProjectStatus,
       addProjectComment,
+      createProjectSubmission,
+      submitProjectRevision,
       updateSettings,
       sendBulkEmail,
+      createEmailTemplate,
+      deleteEmailTemplate,
       testSmtpSettings,
       mutateMail,
       bulkMutateMail,
@@ -822,8 +981,12 @@ export function BuildXProvider({
       deletePrincipal,
       updateProjectStatus,
       addProjectComment,
+      createProjectSubmission,
+      submitProjectRevision,
       updateSettings,
       sendBulkEmail,
+      createEmailTemplate,
+      deleteEmailTemplate,
       testSmtpSettings,
       mutateMail,
       bulkMutateMail,

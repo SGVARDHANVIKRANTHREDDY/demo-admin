@@ -32,8 +32,8 @@ import { AccountSessionCard } from '@/components/settings/AccountSessionCard';
 import { useBuildX } from '@/context/BuildXContext';
 import type { PlatformSettings } from '@/types/buildx';
 
-const tealButtonClass =
-  'bg-teal-600 text-white hover:bg-teal-700 focus-visible:ring-teal-500';
+const accentButtonClass =
+  'bx-accent-btn focus-visible:ring-[var(--bx-accent)]';
 
 const settingsNavigation = [
   {
@@ -95,7 +95,7 @@ function GeneralSettingsCard({
             onChange={(e) =>
               setGeneral((g) => ({ ...g, platformName: e.target.value }))
             }
-            className="focus-visible:ring-teal-500"
+            className="focus-visible:ring-[var(--bx-accent)]"
           />
         </div>
 
@@ -110,7 +110,7 @@ function GeneralSettingsCard({
             onChange={(e) =>
               setGeneral((g) => ({ ...g, supportEmail: e.target.value }))
             }
-            className="focus-visible:ring-teal-500"
+            className="focus-visible:ring-[var(--bx-accent)]"
           />
         </div>
 
@@ -124,7 +124,7 @@ function GeneralSettingsCard({
               v && setGeneral((g) => ({ ...g, academicYear: v }))
             }
           >
-            <SelectTrigger id="set-year" className="w-full focus:ring-teal-500">
+            <SelectTrigger id="set-year" className="w-full focus:ring-[var(--bx-accent)]">
               <SelectValue>{general.academicYear}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -145,7 +145,7 @@ function GeneralSettingsCard({
               v && setGeneral((g) => ({ ...g, timezone: v }))
             }
           >
-            <SelectTrigger id="set-tz" className="w-full focus:ring-teal-500">
+            <SelectTrigger id="set-tz" className="w-full focus:ring-[var(--bx-accent)]">
               <SelectValue>{general.timezone}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -171,7 +171,7 @@ function GeneralSettingsCard({
                 institutionAddress: e.target.value,
               }))
             }
-            className="focus-visible:ring-teal-500"
+            className="focus-visible:ring-[var(--bx-accent)]"
           />
         </div>
       </CardContent>
@@ -188,7 +188,7 @@ function GeneralSettingsCard({
               setSaving(false);
             }
           }}
-          className={`text-xs ${tealButtonClass}`}
+          className={`text-xs ${accentButtonClass}`}
         >
           {saving ? 'Saving…' : 'Save changes'}
         </Button>
@@ -275,7 +275,7 @@ function NotificationsSettingsCard({
               setSaving(false);
             }
           }}
-          className={`text-xs ${tealButtonClass}`}
+          className={`text-xs ${accentButtonClass}`}
         >
           {saving ? 'Saving…' : 'Save preferences'}
         </Button>
@@ -324,7 +324,7 @@ function SecuritySettingsCard({
                 }))
               }
             >
-              <SelectTrigger id="sec-len" className="w-full focus:ring-teal-500">
+              <SelectTrigger id="sec-len" className="w-full focus:ring-[var(--bx-accent)]">
                 <SelectValue>{`${security.minPasswordLength} characters`}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -349,7 +349,7 @@ function SecuritySettingsCard({
                 }))
               }
             >
-              <SelectTrigger id="sec-to" className="w-full focus:ring-teal-500">
+              <SelectTrigger id="sec-to" className="w-full focus:ring-[var(--bx-accent)]">
                 <SelectValue>{`${security.sessionTimeoutMinutes} minutes`}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -416,7 +416,7 @@ function SecuritySettingsCard({
               setSaving(false);
             }
           }}
-          className={`text-xs ${tealButtonClass}`}
+          className={`text-xs ${accentButtonClass}`}
         >
           {saving ? 'Saving…' : 'Save security settings'}
         </Button>
@@ -430,27 +430,10 @@ export function SettingsPage() {
   const [activeSection, setActiveSection] = useState('#general');
 
   return (
-    <div
-      className="space-y-6"
-      style={
-        {
-          '--bx-accent': '#0d9488',
-          '--bx-accent-soft': '#ccfbf1',
-          '--bx-accent-border': '#99f6e4',
-          '--bx-accent-soft-text': '#0f766e',
-        } as React.CSSProperties
-      }
-    >
+    <div className="space-y-6">
       {/* Page Header */}
-      <Card className="border border-teal-200 bg-gradient-to-r from-teal-50 via-white to-cyan-50 shadow-none">
+      <Card className="bx-page-banner border shadow-none">
         <CardContent className="px-6 py-5">
-          <div className="mb-2 flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-teal-500" />
-            <span className="text-[11px] font-semibold uppercase tracking-widest text-teal-700">
-              Administration
-            </span>
-          </div>
-
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
             Platform Settings
           </h1>
@@ -463,17 +446,17 @@ export function SettingsPage() {
       </Card>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
-        {/* Premium Settings Navigation */}
+        {/* Settings Navigation */}
         <nav aria-label="Settings sections" className="lg:col-span-1">
-          <Card className="sticky top-28 overflow-hidden border border-slate-200 bg-white p-0 shadow-sm">
-            <div className="border-b border-slate-100 bg-gradient-to-r from-teal-50 to-white px-5 py-5">
+          <Card className="sticky top-28 overflow-hidden border border-slate-200 bg-white p-0 shadow-none">
+            <div className="border-b border-slate-100 bg-[var(--bx-surface-tint)] px-5 py-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-teal-200 bg-white text-teal-700 shadow-sm">
-                  <Settings2 className="h-5 w-5" />
+                <div className="bx-accent-icon flex h-9 w-9 items-center justify-center rounded-lg border">
+                  <Settings2 className="h-4 w-4" />
                 </div>
 
                 <div>
-                  <p className="text-sm font-bold text-slate-900">
+                  <p className="text-sm font-semibold text-slate-900">
                     Settings
                   </p>
                   <p className="mt-0.5 text-[11px] text-slate-500">
@@ -484,7 +467,7 @@ export function SettingsPage() {
             </div>
 
             <div className="p-3">
-              <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+              <p className="mb-2 px-3 text-xs font-medium text-slate-500">
                 Preferences
               </p>
 
@@ -499,47 +482,43 @@ export function SettingsPage() {
                         href={item.href}
                         onClick={() => setActiveSection(item.href)}
                         aria-current={isActive ? 'location' : undefined}
-                        className={`group relative flex items-center gap-3 rounded-xl border px-3 py-3 transition-all duration-200 ${
+                        className={`group relative flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors duration-150 ${
                           isActive
-                            ? 'border-teal-200 bg-teal-50 shadow-sm'
-                            : 'border-transparent hover:border-teal-100 hover:bg-teal-50/70'
+                            ? 'border-[var(--bx-accent-border)] bg-[var(--bx-accent-soft)]'
+                            : 'border-transparent hover:border-slate-200 hover:bg-slate-50'
                         }`}
                       >
-                        {isActive && (
-                          <span className="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-teal-600" />
-                        )}
-
                         <span
-                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
                             isActive
-                              ? 'bg-teal-600 text-white shadow-sm'
-                              : 'bg-slate-100 text-slate-500 group-hover:bg-teal-100 group-hover:text-teal-700'
+                              ? 'bg-[var(--bx-accent)] text-white'
+                              : 'bg-slate-100 text-slate-500 group-hover:bg-[var(--bx-accent-soft)] group-hover:text-[var(--bx-accent-soft-text)]'
                           }`}
                         >
-                          <Icon className="h-[18px] w-[18px]" />
+                          <Icon className="h-4 w-4" />
                         </span>
 
                         <span className="min-w-0 flex-1">
                           <span
                             className={`block text-xs font-semibold ${
                               isActive
-                                ? 'text-teal-800'
-                                : 'text-slate-800 group-hover:text-teal-800'
+                                ? 'text-[var(--bx-accent-soft-text)]'
+                                : 'text-slate-800 group-hover:text-slate-950'
                             }`}
                           >
                             {item.label}
                           </span>
 
-                          <span className="mt-1 block text-[10px] text-slate-400">
+                          <span className="mt-0.5 block text-[11px] text-slate-500">
                             {item.description}
                           </span>
                         </span>
 
                         <ChevronRight
-                          className={`h-4 w-4 shrink-0 transition-all ${
+                          className={`h-4 w-4 shrink-0 transition-transform ${
                             isActive
-                              ? 'translate-x-0.5 text-teal-600'
-                              : 'text-slate-300 group-hover:translate-x-0.5 group-hover:text-teal-600'
+                              ? 'translate-x-0.5 text-[var(--bx-accent-soft-text)]'
+                              : 'text-slate-300 group-hover:translate-x-0.5 group-hover:text-slate-600'
                           }`}
                         />
                       </a>
@@ -550,7 +529,7 @@ export function SettingsPage() {
             </div>
 
             <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3">
-              <p className="text-center text-[10px] font-medium text-slate-400">
+              <p className="text-center text-[11px] font-medium text-slate-500">
                 BuildX Administration
               </p>
             </div>

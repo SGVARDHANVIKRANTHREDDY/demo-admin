@@ -31,6 +31,7 @@ export function GlobalCommandPalette() {
     { id: 'm-rep', label: 'Reports & Analytics', meta: 'Exports & metrics', path: '/reports' },
     { id: 'm-log', label: 'Audit Logs', meta: 'Approvals, student & admin activity', path: '/logs' },
     { id: 'm-eml', label: 'Email Management', meta: 'Mailbox, bulk & external file mail', path: '/email' },
+    { id: 'm-tkt', label: 'Ticket Management', meta: 'All tickets, unassigned, project reviews & support', path: '/tickets' },
     { id: 'm-set', label: 'Platform Settings', meta: 'General, notifications & security', path: '/settings' },
   ];
 

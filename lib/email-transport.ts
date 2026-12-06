@@ -15,10 +15,17 @@ export interface EmailDispatchResult {
   note: string;
 }
 
+export interface RelayAttachmentPayload {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+}
+
 export async function dispatchEmailsThroughRelay(
   dispatches: DispatchedFormalEmail[],
   subject: string,
   config: SmtpRelayConfig,
+  attachments: RelayAttachmentPayload[] = [],
 ): Promise<EmailDispatchResult> {
   const smtpUser = process.env.SMTP_USER?.trim();
   const smtpPass = process.env.SMTP_PASS?.trim();
@@ -52,6 +59,14 @@ export async function dispatchEmailsThroughRelay(
         to: item.email,
         subject,
         text: item.formattedEmail,
+        attachments:
+          attachments.length > 0
+            ? attachments.map((att) => ({
+                filename: att.filename,
+                content: att.content,
+                contentType: att.contentType,
+              }))
+            : undefined,
       });
     }
 

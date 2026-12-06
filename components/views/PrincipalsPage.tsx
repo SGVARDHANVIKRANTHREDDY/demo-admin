@@ -10,8 +10,6 @@ import {
   UserCheck,
   UserX,
   Building2,
-  Check,
-  Minus,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -43,8 +41,12 @@ import {
 } from '@/components/ui/table';
 
 import { useBuildX } from '@/context/BuildXContext';
-import { formatDisplayDate, validatePrincipalInput } from '@/lib/analytics';
-import { AvatarMonogram, EmptyState } from '@/components/common/UiPrimitives';
+import {
+  computeDashboardMetrics,
+  formatDisplayDate,
+  validatePrincipalInput,
+} from '@/lib/analytics';
+import { AvatarMonogram, EmptyState, StatusTag } from '@/components/common/UiPrimitives';
 import type { Principal } from '@/types/buildx';
 
 export function PrincipalsPage() {
@@ -88,6 +90,10 @@ export function PrincipalsPage() {
   const totalCount = state.principals.length;
   const activeCount = state.principals.filter((p) => p.active).length;
   const inactiveCount = totalCount - activeCount;
+  const institutionsCovered = useMemo(
+    () => computeDashboardMetrics(state).institutionsCovered,
+    [state],
+  );
 
   const openCreate = () => {
     setEditing(null);
@@ -160,58 +166,48 @@ export function PrincipalsPage() {
     {
       title: 'Total Principals',
       value: totalCount,
+      subtitle: 'Registered accounts',
       icon: Users,
-      iconBg: 'bg-indigo-50',
-      iconColor: 'text-indigo-600',
+      iconClass: 'bx-accent-icon border',
       valueColor: 'text-slate-900',
     },
     {
       title: 'Active',
       value: activeCount,
+      subtitle: 'Currently enabled',
       icon: UserCheck,
-      iconBg: 'bg-emerald-50',
-      iconColor: 'text-emerald-600',
+      iconClass: 'border border-emerald-200 bg-emerald-50 text-emerald-700',
       valueColor: 'text-emerald-700',
-      badgeIcon: Check,
-      badgeBg: 'bg-emerald-100',
-      badgeColor: 'text-emerald-700',
     },
     {
       title: 'Inactive',
       value: inactiveCount,
+      subtitle: 'Currently disabled',
       icon: UserX,
-      iconBg: 'bg-slate-100',
-      iconColor: 'text-slate-500',
+      iconClass: 'border border-slate-200 bg-slate-100 text-slate-600',
       valueColor: 'text-slate-600',
-      badgeIcon: Minus,
-      badgeBg: 'bg-slate-200',
-      badgeColor: 'text-slate-600',
     },
     {
       title: 'Institutions Covered',
-      value: `${totalCount} / 6`,
+      value: institutionsCovered,
+      subtitle: 'Unique campuses',
       icon: Building2,
-      iconBg: 'bg-indigo-50',
-      iconColor: 'text-indigo-600',
+      iconClass: 'bx-accent-icon border',
       valueColor: 'text-slate-900',
     },
   ];
 
   return (
     <div className="space-y-6">
-
       {/* Page Header */}
-      <Card className="overflow-hidden border border-indigo-200 bg-gradient-to-r from-indigo-100 via-blue-100 to-indigo-50 py-0 shadow-sm">
+      <Card className="bx-page-banner overflow-hidden border py-0 shadow-none">
         <CardContent className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div>
-            <div className="mb-1 flex items-center gap-2">
-              <div className="h-7 w-1 rounded-full bg-indigo-700" />
-              <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-                Principal Accounts
-              </h1>
-            </div>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+              Principal Accounts
+            </h1>
 
-            <p className="pl-3 text-sm text-slate-600">
+            <p className="mt-1 text-sm text-slate-600">
               Create and manage principal logins for every institution on the platform.
             </p>
           </div>
@@ -219,7 +215,7 @@ export function PrincipalsPage() {
           <Button
             type="button"
             onClick={openCreate}
-            className="h-10 gap-2 self-start rounded-lg bg-indigo-700 px-4 text-xs font-semibold text-white shadow-sm hover:bg-indigo-800 sm:self-auto"
+            className="bx-accent-btn h-10 gap-2 self-start rounded-lg px-4 text-xs font-semibold sm:self-auto"
           >
             <Plus className="h-4 w-4" />
             Create Principal
@@ -231,16 +227,15 @@ export function PrincipalsPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {statCards.map((item) => {
           const Icon = item.icon;
-          const BadgeIcon = item.badgeIcon;
 
           return (
             <Card
               key={item.title}
-              className="group border border-slate-200 bg-white py-0 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"
+              className="border border-slate-200 bg-white py-0 shadow-none transition-colors hover:border-[var(--bx-accent-border)]"
             >
               <CardContent className="flex items-center justify-between p-5">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold tracking-wide text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     {item.title}
                   </p>
 
@@ -248,27 +243,13 @@ export function PrincipalsPage() {
                     {item.value}
                   </p>
 
-                  <p className="mt-1 text-[11px] text-slate-400">
-                    {item.title === 'Total Principals'
-                      ? 'Registered accounts'
-                      : item.title === 'Active'
-                        ? 'Currently enabled'
-                        : item.title === 'Inactive'
-                          ? 'Currently disabled'
-                          : 'Platform coverage'}
+                  <p className="mt-1 text-xs text-slate-500">
+                    {item.subtitle}
                   </p>
                 </div>
 
-                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105">
-                  <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${item.iconBg}`}>
-                    <Icon className={`h-5 w-5 ${item.iconColor}`} />
-                  </div>
-
-                  {BadgeIcon && (
-                    <div className={`absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white ${item.badgeBg}`}>
-                      <BadgeIcon className={`h-3 w-3 ${item.badgeColor}`} />
-                    </div>
-                  )}
+                <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${item.iconClass}`}>
+                  <Icon className="h-4 w-4" />
                 </div>
               </CardContent>
             </Card>
@@ -277,12 +258,11 @@ export function PrincipalsPage() {
       </div>
 
       {/* Principals Table */}
-      <Card className="overflow-hidden border border-slate-200 bg-white py-0 shadow-sm">
-
+      <Card className="overflow-hidden border border-slate-200 bg-white py-0 shadow-none">
         {/* Search Header */}
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900">
               All Principal Accounts
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -299,7 +279,7 @@ export function PrincipalsPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search principals or institutions..."
-              className="h-10 rounded-lg border-slate-200 bg-slate-50 pl-9 text-xs focus-visible:ring-indigo-500"
+              className="h-10 rounded-lg border-slate-200 bg-slate-50 pl-9 text-xs"
             />
           </div>
         </div>
@@ -315,30 +295,13 @@ export function PrincipalsPage() {
           <div className="w-full overflow-x-auto">
             <Table className="min-w-[850px] text-xs">
               <TableHeader>
-                <TableRow className="border-b border-slate-200 bg-slate-50 hover:bg-slate-50">
-                  <TableHead className="h-11 px-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Principal
-                  </TableHead>
-
-                  <TableHead className="h-11 px-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Institution
-                  </TableHead>
-
-                  <TableHead className="h-11 px-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Phone
-                  </TableHead>
-
-                  <TableHead className="h-11 px-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Joined
-                  </TableHead>
-
-                  <TableHead className="h-11 px-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Access Status
-                  </TableHead>
-
-                  <TableHead className="h-11 px-5 text-right text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Actions
-                  </TableHead>
+                <TableRow className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
+                  <TableHead className="h-10 px-5">Principal</TableHead>
+                  <TableHead className="h-10 px-5">Institution</TableHead>
+                  <TableHead className="h-10 px-5">Phone</TableHead>
+                  <TableHead className="h-10 px-5">Joined</TableHead>
+                  <TableHead className="h-10 px-5">Access Status</TableHead>
+                  <TableHead className="h-10 px-5 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
 
@@ -346,9 +309,9 @@ export function PrincipalsPage() {
                 {filtered.map((p) => (
                   <TableRow
                     key={p.id}
-                    className="border-b border-slate-100 transition-colors hover:bg-indigo-50/40"
+                    className="border-b border-slate-100 transition-colors hover:bg-[var(--bx-surface-tint)]"
                   >
-                    <TableCell className="px-5 py-4">
+                    <TableCell className="px-5 py-3.5">
                       <div className="flex items-center gap-3">
                         <AvatarMonogram
                           name={p.name}
@@ -367,19 +330,19 @@ export function PrincipalsPage() {
                       </div>
                     </TableCell>
 
-                    <TableCell className="px-5 py-4 font-medium text-slate-700">
+                    <TableCell className="px-5 py-3.5 font-medium text-slate-700">
                       {p.institution}
                     </TableCell>
 
-                    <TableCell className="px-5 py-4 font-mono text-slate-600 tabular-nums">
+                    <TableCell className="px-5 py-3.5 font-mono text-slate-600 tabular-nums">
                       {p.phone}
                     </TableCell>
 
-                    <TableCell className="px-5 py-4 text-slate-500 tabular-nums">
+                    <TableCell className="px-5 py-3.5 text-slate-500 tabular-nums">
                       {formatDisplayDate(p.joinedDate)}
                     </TableCell>
 
-                    <TableCell className="px-5 py-4">
+                    <TableCell className="px-5 py-3.5">
                       <div className="flex items-center gap-2.5">
                         <Switch
                           checked={p.active}
@@ -387,24 +350,11 @@ export function PrincipalsPage() {
                           aria-label={`Toggle access for ${p.name}`}
                         />
 
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                            p.active
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              p.active ? 'bg-emerald-500' : 'bg-slate-400'
-                            }`}
-                          />
-                          {p.active ? 'Active' : 'Inactive'}
-                        </span>
+                        <StatusTag status={p.active ? 'Active' : 'Inactive'} />
                       </div>
                     </TableCell>
 
-                    <TableCell className="px-5 py-4 text-right">
+                    <TableCell className="px-5 py-3.5 text-right">
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           render={
@@ -413,7 +363,7 @@ export function PrincipalsPage() {
                               variant="ghost"
                               size="icon-sm"
                               aria-label={`Actions for ${p.name}`}
-                              className="rounded-lg text-slate-500 hover:bg-indigo-50 hover:text-indigo-700"
+                              className="rounded-lg text-slate-500 hover:bg-[var(--bx-accent-soft)] hover:text-[var(--bx-accent-soft-text)]"
                             />
                           }
                         >
@@ -582,7 +532,7 @@ export function PrincipalsPage() {
               <Button
                 type="submit"
                 disabled={saving}
-                className="h-9 bg-indigo-700 text-xs hover:bg-indigo-800"
+                className="bx-accent-btn h-9 text-xs"
               >
                 {saving
                   ? 'Saving…'
