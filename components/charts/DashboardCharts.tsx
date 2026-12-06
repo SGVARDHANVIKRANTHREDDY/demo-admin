@@ -220,7 +220,7 @@ export function PipelineDonutChart({
           >
             <span className="inline-flex items-center gap-2">
               <span
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
                 style={{ backgroundColor: seg.color }}
               />
               <span>{seg.status}</span>
@@ -238,7 +238,8 @@ export function PipelineDonutChart({
 
 export function RegistrationsAreaChart({ data }: { data: MonthlyMetric[] }) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const maxVal = 1000;
+  const maxReg = Math.max(1000, ...data.map((d) => d.registrations));
+  const maxVal = Math.ceil(maxReg / 250) * 250;
   const chartW = 540;
   const chartH = 190;
   const padL = 40;
@@ -261,7 +262,7 @@ export function RegistrationsAreaChart({ data }: { data: MonthlyMetric[] }) {
     points.length > 0
       ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(padT + innerH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(padT + innerH).toFixed(1)} Z`
       : '';
-  const yTicks = [0, 250, 500, 750, 1000];
+  const yTicks = [0, Math.round(maxVal * 0.25), Math.round(maxVal * 0.5), Math.round(maxVal * 0.75), maxVal];
 
   return (
     <div>

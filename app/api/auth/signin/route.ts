@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
 
     const state = await getPublicBuildXState();
     const res = NextResponse.json({ signedOut: false, state });
-    attachSessionCookie(res, false);
+    attachSessionCookie(res, false, req);
     return res;
   } catch {
     return NextResponse.json({ error: 'Invalid sign-in request.' }, { status: 400 });

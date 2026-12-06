@@ -8,6 +8,7 @@ import {
   Inbox,
   Mail,
   MailOpen,
+  Paperclip,
   PenSquare,
   Plus,
   Reply,
@@ -31,6 +32,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input, Label, Textarea } from '@/components/ui/input-primitives';
+import {
+  EmailAttachmentList,
+  EmailAttachmentsBar,
+} from '@/components/settings/EmailAttachmentsBar';
 import { AvatarMonogram } from '@/components/common/UiPrimitives';
 import { useBuildX } from '@/context/BuildXContext';
 import {
@@ -40,7 +45,12 @@ import {
   parseRecipientInputList,
   validateComposeMailInput,
 } from '@/lib/analytics';
-import type { MailFolder, MailMessage, MailRecipientRef } from '@/types/buildx';
+import type {
+  EmailAttachmentMeta,
+  MailFolder,
+  MailMessage,
+  MailRecipientRef,
+} from '@/types/buildx';
 
 interface ComposeInitialState {
   key: string;
@@ -51,6 +61,7 @@ interface ComposeInitialState {
   subject: string;
   body: string;
   projectCode?: string;
+  attachments?: EmailAttachmentMeta[];
 }
 
 function ComposeMailDialog({
@@ -76,6 +87,7 @@ function ComposeMailDialog({
   const [subject, setSubject] = useState(initial.subject);
   const [body, setBody] = useState(initial.body);
   const [projectCode, setProjectCode] = useState(initial.projectCode ?? '');
+  const [attachments, setAttachments] = useState<EmailAttachmentMeta[]>(initial.attachments ?? []);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState<'send' | 'draft' | null>(null);
 
@@ -172,6 +184,7 @@ function ComposeMailDialog({
       subject,
       body,
       projectCode: projectCode.trim() || undefined,
+      attachments,
     });
     setSubmitting(null);
     if (res.ok) {
@@ -206,6 +219,7 @@ function ComposeMailDialog({
       inReplyToId: initial.inReplyToId,
       category: initial.mode === 'reply' ? 'Reply' : initial.mode === 'forward' ? 'Forward' : 'Direct Email',
       projectCode: projectCode.trim() || undefined,
+      attachments,
     });
     setSubmitting(null);
     if (res.ok) {
@@ -387,7 +401,7 @@ function ComposeMailDialog({
             </Label>
             <Textarea
               id="compose-body"
-              rows={7}
+              rows={6}
               placeholder="Write your message..."
               value={body}
               onChange={(e) => {
@@ -397,6 +411,13 @@ function ComposeMailDialog({
             />
             {errors.body && <p className="text-xs text-rose-600">{errors.body}</p>}
           </div>
+
+          <EmailAttachmentsBar
+            attachments={attachments}
+            onChange={setAttachments}
+            inputId="compose-attachments-input"
+            disabled={submitting !== null}
+          />
 
           <DialogFooter className="flex-wrap items-center justify-between gap-2 sm:justify-between">
             <Button
@@ -545,6 +566,7 @@ export function MailboxClientPanel({
       subject: cleanSubject,
       body: `\n\n--- Forwarded message ---\nFrom: ${msg.fromName} <${msg.fromEmail}>\nDate: ${msg.timestamp}\nSubject: ${msg.subject}\n\n${msg.body}`,
       projectCode: msg.projectCode,
+      attachments: msg.attachments,
     });
   };
 
@@ -557,6 +579,7 @@ export function MailboxClientPanel({
       subject: draft.subject === '(no subject)' ? '' : draft.subject,
       body: draft.body,
       projectCode: draft.projectCode,
+      attachments: draft.attachments,
     });
   };
 
@@ -913,7 +936,13 @@ export function MailboxClientPanel({
                           >
                             {counterparty}
                           </span>
-                          <span className="shrink-0 font-mono text-[10px] text-slate-500 tabular-nums">
+                          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-slate-500 tabular-nums">
+                            {msg.attachments && msg.attachments.length > 0 && (
+                              <Paperclip
+                                className="h-3 w-3 text-slate-400"
+                                aria-label={`${msg.attachments.length} attachment(s)`}
+                              />
+                            )}
                             {msg.timestamp.slice(5)}
                           </span>
                         </div>
@@ -1131,10 +1160,12 @@ export function MailboxClientPanel({
                   </span>
                 </div>
 
-                <div className="flex-1 py-5">
+                <div className="flex-1 space-y-5 py-5">
                   <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-800">
                     {selectedMessage.body}
                   </pre>
+
+                  <EmailAttachmentList attachments={selectedMessage.attachments} />
                 </div>
 
                 {selectedMessage.folder !== 'trash' && selectedMessage.folder !== 'drafts' && (

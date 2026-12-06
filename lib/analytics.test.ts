@@ -10,11 +10,13 @@ import {
   countStudentStatuses,
   exportAuditLogsCsv,
   filterAuditLogs,
+  filterEmailTemplates,
   filterMailMessages,
   filterProjects,
   filterProjectsByQuery,
   filterStudents,
   filterVerifiedProjects,
+  formatAttachmentSize,
   formatCsv,
   formatFormalEmailForRecipient,
   getInitials,
@@ -24,10 +26,13 @@ import {
   parseRecipientInputList,
   PERMISSION_SCOPES,
   resolveBulkEmailRecipients,
+  sanitizeAttachmentFileName,
+  validateAttachmentMetadata,
   validateBulkEmailInput,
   validateChangePasswordInput,
   validateComposeMailInput,
   validateDepartmentInput,
+  validateEmailTemplateInput,
   validatePrincipalInput,
   validateSmtpSettingsInput,
   validateStudentInput,
@@ -438,4 +443,62 @@ test('project verification records and verified filters work accurately', () => 
   assert.equal(verifiedByAdmin.length, 10);
 });
 
+test('validateEmailTemplateInput and filterEmailTemplates handle templates accurately', () => {
+  const invalid = validateEmailTemplateInput({
+    title: '  ',
+    category: 'Unknown',
+    subject: '',
+    body: '',
+  });
+  assert.equal(invalid.valid, false);
+  assert.ok(invalid.errors.title);
+  assert.ok(invalid.errors.category);
+  assert.ok(invalid.errors.subject);
+  assert.ok(invalid.errors.body);
 
+  const valid = validateEmailTemplateInput({
+    title: 'Exam Schedule Circular',
+    category: 'Academic Notice',
+    subject: 'End-Semester Lab Assessment Schedule',
+    body: 'Please report to Lab 3 at 09:30 AM.',
+  });
+  assert.equal(valid.valid, true);
+
+  assert.ok(INITIAL_BUILDX_STATE.emailTemplates.length >= 4);
+  const filtered = filterEmailTemplates(
+    INITIAL_BUILDX_STATE.emailTemplates,
+    'demo day',
+    'Event Invitation',
+  );
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].id, 'tpl-2');
+});
+
+test('email attachment sanitization, size formatting, and security checks behave accurately', () => {
+  assert.equal(sanitizeAttachmentFileName('../../etc/passwd'), 'passwd');
+  assert.equal(sanitizeAttachmentFileName('C:\\fakepath\\Report<Final>.pdf'), 'ReportFinal.pdf');
+  assert.equal(formatAttachmentSize(512), '512 B');
+  assert.equal(formatAttachmentSize(2048), '2.0 KB');
+  assert.equal(formatAttachmentSize(2 * 1024 * 1024), '2.00 MB');
+
+  assert.equal(
+    validateAttachmentMetadata({ fileName: 'brochure.pdf', sizeBytes: 120_000 }).valid,
+    true,
+  );
+  const blockedExe = validateAttachmentMetadata({
+    fileName: 'installer.exe',
+    sizeBytes: 1024,
+  });
+  assert.equal(blockedExe.valid, false);
+  assert.match(blockedExe.error ?? '', /executable/i);
+
+  const oversized = validateAttachmentMetadata({
+    fileName: 'archive.zip',
+    sizeBytes: 12 * 1024 * 1024,
+  });
+  assert.equal(oversized.valid, false);
+  assert.match(oversized.error ?? '', /10 MB/);
+
+  const empty = validateAttachmentMetadata({ fileName: 'notes.txt', sizeBytes: 0 });
+  assert.equal(empty.valid, false);
+});

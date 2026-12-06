@@ -149,17 +149,15 @@ export function DepartmentsPage() {
       value: totalDepartments,
       subtitle: 'Academic departments',
       icon: Building2,
-      iconBg: 'bg-violet-50',
-      iconColor: 'text-violet-600',
-      valueColor: 'text-violet-700',
+      iconClass: 'bx-accent-icon border',
+      valueColor: 'text-slate-900',
     },
     {
       title: 'Active Departments',
       value: activeDepartments,
       subtitle: 'Currently operational',
       icon: Check,
-      iconBg: 'bg-emerald-50',
-      iconColor: 'text-emerald-600',
+      iconClass: 'border border-emerald-200 bg-emerald-50 text-emerald-700',
       valueColor: 'text-emerald-700',
     },
     {
@@ -167,8 +165,7 @@ export function DepartmentsPage() {
       value: inactiveDepartments,
       subtitle: 'Currently disabled',
       icon: Minus,
-      iconBg: 'bg-slate-100',
-      iconColor: 'text-slate-500',
+      iconClass: 'border border-slate-200 bg-slate-100 text-slate-600',
       valueColor: 'text-slate-600',
     },
     {
@@ -176,8 +173,7 @@ export function DepartmentsPage() {
       value: `${assignedHods} / ${totalDepartments}`,
       subtitle: 'Department leadership',
       icon: UserCheck,
-      iconBg: 'bg-violet-50',
-      iconColor: 'text-violet-600',
+      iconClass: 'bx-accent-icon border',
       valueColor: 'text-slate-900',
     },
   ];
@@ -270,20 +266,15 @@ export function DepartmentsPage() {
 
   return (
     <div className="space-y-6">
-
       {/* Page Header */}
-      <Card className="overflow-hidden border border-violet-200 bg-gradient-to-r from-violet-100 via-purple-100 to-violet-50 py-0 shadow-sm">
+      <Card className="bx-page-banner overflow-hidden border py-0 shadow-none">
         <CardContent className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div>
-            <div className="mb-1 flex items-center gap-2">
-              <div className="h-7 w-1 rounded-full bg-violet-700" />
+            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+              Departments &amp; HODs
+            </h1>
 
-              <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-                Departments &amp; HODs
-              </h1>
-            </div>
-
-            <p className="pl-3 text-sm text-slate-600">
+            <p className="mt-1 text-sm text-slate-600">
               Manage academic departments, assign HODs, and monitor enrollment.
             </p>
           </div>
@@ -294,7 +285,7 @@ export function DepartmentsPage() {
               setDeptErrors({});
               setAddOpen(true);
             }}
-            className="h-10 gap-2 self-start rounded-lg bg-violet-700 px-4 text-xs font-semibold text-white shadow-sm hover:bg-violet-800 sm:self-auto"
+            className="bx-accent-btn h-10 gap-2 self-start rounded-lg px-4 text-xs font-semibold sm:self-auto"
           >
             <Plus className="h-4 w-4" />
             Add Department
@@ -310,11 +301,11 @@ export function DepartmentsPage() {
           return (
             <Card
               key={item.title}
-              className="group border border-slate-200 bg-white py-0 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-violet-200 hover:shadow-md"
+              className="border border-slate-200 bg-white py-0 shadow-none transition-colors hover:border-[var(--bx-accent-border)]"
             >
               <CardContent className="flex items-center justify-between p-5">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold tracking-wide text-slate-500">
+                  <p className="text-xs font-medium text-slate-500">
                     {item.title}
                   </p>
 
@@ -322,13 +313,13 @@ export function DepartmentsPage() {
                     {item.value}
                   </p>
 
-                  <p className="mt-1 text-[11px] text-slate-400">
+                  <p className="mt-1 text-xs text-slate-500">
                     {item.subtitle}
                   </p>
                 </div>
 
-                <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${item.iconBg} transition-transform duration-200 group-hover:scale-105`}>
-                  <Icon className={`h-5 w-5 ${item.iconColor}`} />
+                <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${item.iconClass}`}>
+                  <Icon className="h-4 w-4" />
                 </div>
               </CardContent>
             </Card>
@@ -337,7 +328,7 @@ export function DepartmentsPage() {
       </div>
 
       {/* Search and Filters */}
-      <Card className="border border-slate-200 bg-white py-0 shadow-sm">
+      <Card className="border border-slate-200 bg-white py-0 shadow-none">
         <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative w-full lg:max-w-md">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -348,7 +339,7 @@ export function DepartmentsPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search departments or HOD name..."
-              className="h-10 rounded-lg border-slate-200 bg-slate-50 pl-9 text-xs focus-visible:ring-violet-500"
+              className="h-10 rounded-lg border-slate-200 bg-slate-50 pl-9 text-xs"
             />
           </div>
 
@@ -382,7 +373,7 @@ export function DepartmentsPage() {
                 size="icon-sm"
                 aria-label="Grid view"
                 onClick={() => setViewMode('grid')}
-                className={viewMode === 'grid' ? 'bg-white text-violet-600 shadow-sm' : 'text-slate-500'}
+                className={viewMode === 'grid' ? 'bg-white text-[var(--bx-accent-soft-text)] shadow-xs' : 'text-slate-500'}
               >
                 <LayoutGrid className="h-4 w-4" />
               </Button>
@@ -393,7 +384,7 @@ export function DepartmentsPage() {
                 size="icon-sm"
                 aria-label="Table view"
                 onClick={() => setViewMode('table')}
-                className={viewMode === 'table' ? 'bg-white text-violet-600 shadow-sm' : 'text-slate-500'}
+                className={viewMode === 'table' ? 'bg-white text-[var(--bx-accent-soft-text)] shadow-xs' : 'text-slate-500'}
               >
                 <List className="h-4 w-4" />
               </Button>
@@ -426,17 +417,17 @@ export function DepartmentsPage() {
             return (
               <Card
                 key={dept.id}
-                className="group overflow-hidden border border-slate-200 bg-white py-0 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-violet-200 hover:shadow-md"
+                className="group overflow-hidden border border-slate-200 bg-white py-0 shadow-none transition-colors hover:border-[var(--bx-accent-border)]"
               >
                 <CardContent className="flex h-full flex-col justify-between p-5">
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="inline-flex rounded-md border border-violet-100 bg-violet-50 px-2.5 py-1 font-mono text-[11px] font-bold text-violet-700">
+                        <span className="bx-accent-badge inline-flex rounded-md border px-2.5 py-1 font-mono text-[11px] font-bold">
                           {dept.code}
                         </span>
 
-                        <h2 className="mt-3 text-base font-bold text-slate-900">
+                        <h2 className="mt-3 min-h-[3rem] text-base font-bold text-slate-900">
                           {dept.name}
                         </h2>
 
@@ -457,7 +448,7 @@ export function DepartmentsPage() {
                               variant="ghost"
                               size="icon-sm"
                               aria-label={`Actions for ${dept.name}`}
-                              className="rounded-lg text-slate-500 hover:bg-violet-50 hover:text-violet-700"
+                              className="rounded-lg text-slate-500 hover:bg-[var(--bx-accent-soft)] hover:text-[var(--bx-accent-soft-text)]"
                             />
                           }
                         >
@@ -482,12 +473,12 @@ export function DepartmentsPage() {
                       </DropdownMenu>
                     </div>
 
-                    <div className="mt-5 rounded-xl border border-violet-100 bg-violet-50/30 p-3.5">
+                    <div className="mt-5 rounded-xl border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] p-3.5">
                       <div className="flex items-center justify-between">
-                        <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                        <p className="text-[11px] font-semibold text-slate-600">
                           Head of Department
                         </p>
-                        <GraduationCap className="h-4 w-4 text-violet-500" />
+                        <GraduationCap className="h-4 w-4 text-[var(--bx-accent)]" />
                       </div>
 
                       {dept.hodName ? (
@@ -526,9 +517,9 @@ export function DepartmentsPage() {
                     </div>
 
                     <div className="mt-5 grid grid-cols-2 gap-3">
-                      <div className="rounded-xl border border-violet-100 bg-violet-50/30 p-3">
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                         <div className="flex items-center gap-2">
-                          <Users className="h-4 w-4 text-violet-600" />
+                          <Users className="h-4 w-4 text-[var(--bx-accent)]" />
                           <p className="text-[11px] font-medium text-slate-500">
                             Students
                           </p>
@@ -538,9 +529,9 @@ export function DepartmentsPage() {
                         </p>
                       </div>
 
-                      <div className="rounded-xl border border-indigo-100 bg-indigo-50/30 p-3">
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                         <div className="flex items-center gap-2">
-                          <LayoutGrid className="h-4 w-4 text-indigo-600" />
+                          <LayoutGrid className="h-4 w-4 text-[var(--bx-accent)]" />
                           <p className="text-[11px] font-medium text-slate-500">
                             Projects
                           </p>
@@ -556,7 +547,7 @@ export function DepartmentsPage() {
                         <p className="text-[11px] font-medium text-slate-500">
                           Student enrollment comparison
                         </p>
-                        <span className="text-[11px] font-semibold text-violet-700">
+                        <span className="text-[11px] font-semibold text-[var(--bx-accent-soft-text)] tabular-nums">
                           {pct}%
                         </span>
                       </div>
@@ -571,7 +562,7 @@ export function DepartmentsPage() {
                       variant="link"
                       size="sm"
                       onClick={() => setDetailDept(dept)}
-                      className="h-auto p-0 text-xs font-semibold text-violet-600 hover:text-violet-800"
+                      className="h-auto p-0 text-xs font-semibold text-[var(--bx-accent-soft-text)] hover:text-[var(--bx-accent-hover)]"
                     >
                       View Details
                     </Button>
@@ -582,9 +573,9 @@ export function DepartmentsPage() {
           })}
         </div>
       ) : (
-        <Card className="overflow-hidden border border-slate-200 bg-white py-0 shadow-sm">
+        <Card className="overflow-hidden border border-slate-200 bg-white py-0 shadow-none">
           <div className="border-b border-slate-200 px-5 py-4">
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900">
               Department Directory
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -595,14 +586,14 @@ export function DepartmentsPage() {
           <div className="w-full overflow-x-auto">
             <Table className="min-w-[850px] text-xs">
               <TableHeader>
-                <TableRow className="border-b border-slate-200 bg-slate-50 hover:bg-slate-50">
-                  <TableHead className="h-11 px-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Code</TableHead>
-                  <TableHead className="h-11 px-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Department</TableHead>
-                  <TableHead className="h-11 px-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Head of Department</TableHead>
-                  <TableHead className="h-11 px-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Students</TableHead>
-                  <TableHead className="h-11 px-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Projects</TableHead>
-                  <TableHead className="h-11 px-5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Status</TableHead>
-                  <TableHead className="h-11 px-5 text-right text-[11px] font-bold uppercase tracking-wider text-slate-500">Actions</TableHead>
+                <TableRow className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
+                  <TableHead className="h-10 px-5">Code</TableHead>
+                  <TableHead className="h-10 px-5">Department</TableHead>
+                  <TableHead className="h-10 px-5">Head of Department</TableHead>
+                  <TableHead className="h-10 px-5">Students</TableHead>
+                  <TableHead className="h-10 px-5">Projects</TableHead>
+                  <TableHead className="h-10 px-5">Status</TableHead>
+                  <TableHead className="h-10 px-5 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
 
@@ -610,22 +601,22 @@ export function DepartmentsPage() {
                 {filtered.map((d) => (
                   <TableRow
                     key={d.id}
-                    className="border-b border-slate-100 transition-colors hover:bg-violet-50/40"
+                    className="border-b border-slate-100 transition-colors hover:bg-[var(--bx-surface-tint)]"
                   >
-                    <TableCell className="px-5 py-4">
-                      <span className="rounded-md bg-violet-50 px-2 py-1 font-mono text-[11px] font-bold text-violet-700">
+                    <TableCell className="px-5 py-3.5">
+                      <span className="bx-accent-badge rounded-md border px-2 py-1 font-mono text-[11px] font-bold">
                         {d.code}
                       </span>
                     </TableCell>
 
-                    <TableCell className="px-5 py-4">
+                    <TableCell className="px-5 py-3.5">
                       <p className="font-semibold text-slate-900">{d.name}</p>
                       <p className="mt-0.5 text-[11px] text-slate-500">
                         Est. {d.establishedYear}
                       </p>
                     </TableCell>
 
-                    <TableCell className="px-5 py-4">
+                    <TableCell className="px-5 py-3.5">
                       {d.hodName ? (
                         <div>
                           <p className="font-medium text-slate-800">{d.hodName}</p>
@@ -642,17 +633,17 @@ export function DepartmentsPage() {
                       )}
                     </TableCell>
 
-                    <TableCell className="px-5 py-4 font-semibold text-slate-800 tabular-nums">{d.studentCount}</TableCell>
-                    <TableCell className="px-5 py-4 font-semibold text-slate-800 tabular-nums">{d.projectCount}</TableCell>
-                    <TableCell className="px-5 py-4"><StatusTag status={d.status} /></TableCell>
+                    <TableCell className="px-5 py-3.5 font-semibold text-slate-800 tabular-nums">{d.studentCount}</TableCell>
+                    <TableCell className="px-5 py-3.5 font-semibold text-slate-800 tabular-nums">{d.projectCount}</TableCell>
+                    <TableCell className="px-5 py-3.5"><StatusTag status={d.status} /></TableCell>
 
-                    <TableCell className="px-5 py-4 text-right">
+                    <TableCell className="px-5 py-3.5 text-right">
                       <Button
                         type="button"
                         variant="link"
                         size="sm"
                         onClick={() => setDetailDept(d)}
-                        className="h-auto p-0 text-xs font-semibold text-violet-600 hover:text-violet-800"
+                        className="h-auto p-0 text-xs font-semibold text-[var(--bx-accent-soft-text)] hover:text-[var(--bx-accent-hover)]"
                       >
                         View Details
                       </Button>
@@ -768,7 +759,7 @@ export function DepartmentsPage() {
               <Button type="button" variant="outline" onClick={() => setAddOpen(false)} className="h-9 text-xs">
                 Cancel
               </Button>
-              <Button type="submit" disabled={savingDept} className="h-9 bg-violet-700 text-xs hover:bg-violet-800">
+              <Button type="submit" disabled={savingDept} className="bx-accent-btn h-9 text-xs">
                 {savingDept ? 'Creating…' : 'Create Department'}
               </Button>
             </DialogFooter>
@@ -800,7 +791,7 @@ export function DepartmentsPage() {
                 value={hodForm.hodName}
                 onChange={(e) => setHodForm((f) => ({ ...f, hodName: e.target.value }))}
                 placeholder="Dr. Narayanan"
-                className="h-10 text-xs focus-visible:ring-violet-500"
+                className="h-10 text-xs"
               />
             </div>
 
@@ -812,7 +803,7 @@ export function DepartmentsPage() {
                 value={hodForm.hodEmail}
                 onChange={(e) => setHodForm((f) => ({ ...f, hodEmail: e.target.value }))}
                 placeholder="narayanan@buildx.edu"
-                className="h-10 text-xs focus-visible:ring-violet-500"
+                className="h-10 text-xs"
               />
             </div>
 
@@ -822,7 +813,7 @@ export function DepartmentsPage() {
               <Button type="button" variant="outline" onClick={() => setHodTarget(null)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={savingHod} className="bg-violet-700 hover:bg-violet-800">
+              <Button type="submit" disabled={savingHod} className="bx-accent-btn text-xs">
                 {savingHod ? 'Saving…' : 'Save Assignment'}
               </Button>
             </DialogFooter>
@@ -836,7 +827,7 @@ export function DepartmentsPage() {
         onOpenChange={(open) => !open && setDetailDept(null)}
       >
         <SheetContent side="right" className="sm:max-w-md">
-          <SheetHeader className="border-b border-violet-100 pb-4">
+          <SheetHeader className="border-b border-slate-200 pb-4">
             <SheetTitle className="text-lg font-bold text-slate-900">
               {detailDept?.name ?? 'Department'}
             </SheetTitle>
@@ -855,16 +846,16 @@ export function DepartmentsPage() {
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-violet-100 bg-violet-50/50 p-4">
-                  <Users className="h-5 w-5 text-violet-600" />
+                <div className="rounded-xl border border-slate-200 bg-[var(--bx-surface-tint)] p-4">
+                  <Users className="h-5 w-5 text-[var(--bx-accent)]" />
                   <p className="mt-3 text-xs text-slate-500">Students</p>
                   <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
                     {detailDept.studentCount}
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
-                  <LayoutGrid className="h-5 w-5 text-indigo-600" />
+                <div className="rounded-xl border border-slate-200 bg-[var(--bx-surface-tint)] p-4">
+                  <LayoutGrid className="h-5 w-5 text-[var(--bx-accent)]" />
                   <p className="mt-3 text-xs text-slate-500">Projects</p>
                   <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
                     {detailDept.projectCount}
@@ -872,10 +863,10 @@ export function DepartmentsPage() {
                 </div>
               </div>
 
-              <div className="space-y-3 rounded-xl border border-violet-100 bg-white p-4">
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
                 <div className="flex items-center gap-2">
-                  <GraduationCap className="h-4 w-4 text-violet-600" />
-                  <h3 className="text-sm font-bold text-slate-900">HOD Information</h3>
+                  <GraduationCap className="h-4 w-4 text-[var(--bx-accent)]" />
+                  <h3 className="text-sm font-semibold text-slate-900">HOD Information</h3>
                 </div>
 
                 <div className="border-t border-slate-100 pt-3">
@@ -905,7 +896,7 @@ export function DepartmentsPage() {
                   });
                   setHodError('');
                 }}
-                className="h-10 w-full bg-violet-700 text-xs font-semibold hover:bg-violet-800"
+                className="bx-accent-btn h-10 w-full text-xs font-semibold"
               >
                 {detailDept.hodName ? 'Reassign HOD' : 'Assign HOD'}
               </Button>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Eye, Mail, Send, Users } from 'lucide-react';
+import { Eye, Mail, Send, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -37,6 +37,10 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  EmailAttachmentList,
+  EmailAttachmentsBar,
+} from '@/components/settings/EmailAttachmentsBar';
 import { ProjectSearchPicker } from '@/components/settings/ProjectSearchPicker';
 import { useBuildX } from '@/context/BuildXContext';
 import {
@@ -46,16 +50,28 @@ import {
   resolveBulkEmailRecipients,
   validateBulkEmailInput,
 } from '@/lib/analytics';
-import type { EmailCampaignLog } from '@/types/buildx';
+import type { EmailAttachmentMeta, EmailCampaignLog } from '@/types/buildx';
 
 export function BulkEmailPanel({
   senderName,
   senderEmail,
   smtpHost,
+  subject: controlledSubject,
+  body: controlledBody,
+  onSubjectChange,
+  onBodyChange,
+  appliedTemplateTitle,
+  onDismissTemplate,
 }: {
   senderName: string;
   senderEmail: string;
   smtpHost: string;
+  subject?: string;
+  body?: string;
+  onSubjectChange?: (value: string) => void;
+  onBodyChange?: (value: string) => void;
+  appliedTemplateTitle?: string | null;
+  onDismissTemplate?: () => void;
 }) {
   const { state, sendBulkEmail } = useBuildX();
   const platformName = state.settings.general.platformName;
@@ -68,8 +84,13 @@ export function BulkEmailPanel({
   const [projectId, setProjectId] = useState<string>('all');
   const [customEmailsRaw, setCustomEmailsRaw] = useState('');
 
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
+  const [localSubject, setLocalSubject] = useState('');
+  const [localBody, setLocalBody] = useState('');
+  const subject = controlledSubject ?? localSubject;
+  const body = controlledBody ?? localBody;
+  const setSubject = onSubjectChange ?? setLocalSubject;
+  const setBody = onBodyChange ?? setLocalBody;
+  const [attachments, setAttachments] = useState<EmailAttachmentMeta[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [previewRole, setPreviewRole] = useState<BulkEmailRecipient['role']>('Student');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -176,12 +197,15 @@ export function BulkEmailPanel({
       audienceSummary,
       recipients: resolution.recipients,
       invalidEmails: resolution.invalidEmails,
+      attachments,
     });
     setSending(false);
     if (ok) {
       setConfirmOpen(false);
       setSubject('');
       setBody('');
+      setAttachments([]);
+      onDismissTemplate?.();
       setCustomEmailsRaw('');
       setErrors({});
     }
@@ -364,6 +388,27 @@ export function BulkEmailPanel({
             </div>
 
             <div className="space-y-4">
+              {appliedTemplateTitle && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] px-3 py-2 text-xs">
+                  <span className="text-slate-700">
+                    Loaded from template:{' '}
+                    <strong className="font-semibold text-[var(--bx-accent-soft-text)]">
+                      {appliedTemplateTitle}
+                    </strong>
+                  </span>
+                  {onDismissTemplate && (
+                    <button
+                      type="button"
+                      aria-label="Dismiss loaded template notice"
+                      onClick={onDismissTemplate}
+                      className="rounded p-0.5 text-slate-500 hover:bg-white hover:text-slate-800 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <Label htmlFor="bulk-subject" className="text-xs">
                   Email subject
@@ -399,6 +444,13 @@ export function BulkEmailPanel({
                 />
                 {errors.body && <p className="text-xs text-rose-600">{errors.body}</p>}
               </div>
+
+              <EmailAttachmentsBar
+                attachments={attachments}
+                onChange={setAttachments}
+                inputId="bulk-attachments-input"
+                disabled={sending}
+              />
 
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -457,6 +509,8 @@ export function BulkEmailPanel({
                 onClick={() => {
                   setSubject('');
                   setBody('');
+                  setAttachments([]);
+                  onDismissTemplate?.();
                   setCustomEmailsRaw('');
                   setErrors({});
                 }}
@@ -564,6 +618,8 @@ export function BulkEmailPanel({
               </div>
             </div>
 
+            <EmailAttachmentList attachments={attachments} allowDownload={false} />
+
             {plannedDispatch.rolePreviews.length > 0 && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -622,6 +678,7 @@ export function BulkEmailPanel({
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
+            <EmailAttachmentList attachments={inspectedLog?.attachments} />
             {inspectedLog?.rolePreviews?.map((rp) => (
               <div
                 key={`${rp.role}-${rp.recipientEmail}`}

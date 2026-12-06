@@ -8,6 +8,7 @@ import {
   getProjectAssociatedRecipients,
 } from '@/lib/analytics';
 import { hashPassword, verifyPassword } from '@/lib/auth';
+import { loadAttachmentPayloadsForRelay } from '@/lib/email-attachments';
 import { dispatchEmailsThroughRelay } from '@/lib/email-transport';
 import { INITIAL_BUILDX_STATE } from '@/lib/seedData';
 import type {
@@ -18,7 +19,10 @@ import type {
   AuditLogScope,
   BuildXState,
   Department,
+  EmailAttachmentMeta,
   EmailCampaignLog,
+  EmailTemplate,
+  EmailTemplateCategory,
   MailMessage,
   MailRecipientRef,
   PlatformSettings,
@@ -152,6 +156,9 @@ async function readDbFromDisk(): Promise<PersistedDatabase> {
           mailbox: Array.isArray(parsed.state.mailbox)
             ? parsed.state.mailbox
             : initialFallback.mailbox,
+          emailTemplates: Array.isArray(parsed.state.emailTemplates)
+            ? parsed.state.emailTemplates
+            : initialFallback.emailTemplates,
           roles: INITIAL_BUILDX_STATE.roles,
           settings: {
             ...INITIAL_BUILDX_STATE.settings,
@@ -858,11 +865,14 @@ export async function sendAndLogEmailCampaign(input: {
     departmentName?: string;
     institution?: string;
   }[];
+  attachments?: EmailAttachmentMeta[];
 }): Promise<{ state: BuildXState; deliveryNote: string }> {
   return withDbMutation(async (db) => {
     const prev = db.state;
     const stamp = formatNowTimestamp();
     const actorCtx = resolveActorContext(prev);
+    const verifiedAttachments = input.attachments ?? [];
+    const relayPayloads = await loadAttachmentPayloadsForRelay(verifiedAttachments);
     const planned = buildRoleFormattedDispatches(input.recipients, {
       subject: input.subject,
       body: input.body,
@@ -874,6 +884,7 @@ export async function sendAndLogEmailCampaign(input: {
       planned.dispatches,
       input.subject.trim(),
       prev.settings.email,
+      relayPayloads,
     );
 
     const entry: EmailCampaignLog = {
@@ -886,6 +897,7 @@ export async function sendAndLogEmailCampaign(input: {
       status: 'Sent',
       deliveryMode: relayResult.deliveryMode,
       sampleRecipients: input.recipients.slice(0, 3).map((r) => r.email),
+      attachments: verifiedAttachments.length > 0 ? verifiedAttachments : undefined,
       rolePreviews: planned.rolePreviews,
     };
 
@@ -910,7 +922,13 @@ export async function sendAndLogEmailCampaign(input: {
       category: input.recipients.length > 5 ? 'Bulk Broadcast' : 'Direct Email',
       recipientCount: input.recipients.length,
       deliveryMode: relayResult.deliveryMode,
+      attachments: verifiedAttachments.length > 0 ? verifiedAttachments : undefined,
     };
+
+    const attachmentNote =
+      verifiedAttachments.length > 0
+        ? ` · ${verifiedAttachments.length} attachment(s)`
+        : '';
 
     const nextState: BuildXState = {
       ...prev,
@@ -927,7 +945,7 @@ export async function sendAndLogEmailCampaign(input: {
         {
           ...actorCtx,
           action: 'Email Sent',
-          summary: `Sent formal email "${entry.subject}" (${input.audienceSummary})`,
+          summary: `Sent formal email "${entry.subject}" (${input.audienceSummary}${attachmentNote})`,
           recipientsNotified: input.recipients.length,
           affectedEntity: entry.subject,
         },
@@ -1053,6 +1071,7 @@ export async function saveOrUpdateDraftOnServer(input: {
   subject: string;
   body: string;
   projectCode?: string;
+  attachments?: EmailAttachmentMeta[];
 }): Promise<{ state: BuildXState; draft: MailMessage }> {
   return withDbMutation((db) => {
     const prev = db.state;
@@ -1061,6 +1080,7 @@ export async function saveOrUpdateDraftOnServer(input: {
     const existing = input.draftId
       ? (prev.mailbox ?? []).find((m) => m.id === input.draftId && m.folder === 'drafts')
       : undefined;
+    const verifiedAttachments = input.attachments ?? [];
 
     const draft: MailMessage = {
       id: existing ? existing.id : `msg-draft-${Date.now()}`,
@@ -1077,6 +1097,7 @@ export async function saveOrUpdateDraftOnServer(input: {
       starred: existing?.starred ?? false,
       category: 'Draft',
       projectCode: input.projectCode ?? existing?.projectCode,
+      attachments: verifiedAttachments.length > 0 ? verifiedAttachments : undefined,
     };
 
     const rest = (prev.mailbox ?? []).filter((m) => m.id !== draft.id);
@@ -1097,11 +1118,14 @@ export async function sendMailComposeOnServer(input: {
   inReplyToId?: string;
   category?: string;
   projectCode?: string;
+  attachments?: EmailAttachmentMeta[];
 }): Promise<{ state: BuildXState; message: MailMessage; deliveryNote: string }> {
   return withDbMutation(async (db) => {
     const prev = db.state;
     const stamp = formatNowTimestamp();
     const actorCtx = resolveActorContext(prev);
+    const verifiedAttachments = input.attachments ?? [];
+    const relayPayloads = await loadAttachmentPayloadsForRelay(verifiedAttachments);
     const recipientsForDispatch = input.to.map((r) => ({
       name: r.name,
       email: r.email,
@@ -1120,6 +1144,7 @@ export async function sendMailComposeOnServer(input: {
       planned.dispatches,
       input.subject.trim(),
       prev.settings.email,
+      relayPayloads,
     );
 
     const message: MailMessage = {
@@ -1140,6 +1165,7 @@ export async function sendMailComposeOnServer(input: {
       inReplyToId: input.inReplyToId,
       recipientCount: input.to.length,
       deliveryMode: relayResult.deliveryMode,
+      attachments: verifiedAttachments.length > 0 ? verifiedAttachments : undefined,
     };
 
     const audienceSummary =
@@ -1160,8 +1186,14 @@ export async function sendMailComposeOnServer(input: {
       status: 'Sent',
       deliveryMode: relayResult.deliveryMode,
       sampleRecipients: input.to.slice(0, 3).map((r) => r.email),
+      attachments: verifiedAttachments.length > 0 ? verifiedAttachments : undefined,
       rolePreviews: planned.rolePreviews,
     };
+
+    const attachmentNote =
+      verifiedAttachments.length > 0
+        ? ` · ${verifiedAttachments.length} attachment(s)`
+        : '';
 
     const withoutSourceDraft = (prev.mailbox ?? []).filter((m) => m.id !== input.draftId);
     const nextState: BuildXState = {
@@ -1179,7 +1211,7 @@ export async function sendMailComposeOnServer(input: {
         {
           ...actorCtx,
           action: 'Email Sent',
-          summary: `Sent email "${message.subject}" to ${audienceSummary}`,
+          summary: `Sent email "${message.subject}" to ${audienceSummary}${attachmentNote}`,
           recipientsNotified: input.to.length,
           affectedEntity: message.subject,
         },
@@ -1325,3 +1357,78 @@ export async function bulkMutateMailOnServer(
   });
 }
 
+export async function createEmailTemplateOnServer(input: {
+  title: string;
+  category: EmailTemplateCategory;
+  description: string;
+  subject: string;
+  body: string;
+}): Promise<{ state: BuildXState; template: EmailTemplate }> {
+  return withDbMutation((db) => {
+    const prev = db.state;
+    const stamp = formatNowTimestamp();
+    const actorCtx = resolveActorContext(prev);
+    const template: EmailTemplate = {
+      id: `tpl-${Date.now()}`,
+      title: input.title.trim(),
+      category: input.category,
+      description: input.description.trim(),
+      subject: input.subject.trim(),
+      body: input.body.trim(),
+      createdAt: stamp,
+      updatedAt: stamp,
+      createdBy: actorCtx.actor,
+    };
+
+    const nextState: BuildXState = {
+      ...prev,
+      emailTemplates: [template, ...(prev.emailTemplates ?? [])],
+      activities: pushActivity(
+        prev,
+        actorCtx.actor,
+        'created email template',
+        template.title,
+      ),
+      auditLogs: pushAuditLog(
+        prev,
+        {
+          ...actorCtx,
+          action: 'Email Sent',
+          summary: `Created email template "${template.title}" (${template.category})`,
+          affectedEntity: template.title,
+        },
+        stamp,
+      ),
+    };
+
+    return { db: { ...db, state: nextState }, result: { state: nextState, template } };
+  });
+}
+
+export async function deleteEmailTemplateOnServer(id: string): Promise<BuildXState | null> {
+  return withDbMutation((db) => {
+    const prev = db.state;
+    const existing = prev.emailTemplates ?? [];
+    const target = existing.find((t) => t.id === id);
+    if (!target) return { db, result: null };
+
+    const stamp = formatNowTimestamp();
+    const actorCtx = resolveActorContext(prev);
+    const nextState: BuildXState = {
+      ...prev,
+      emailTemplates: existing.filter((t) => t.id !== id),
+      auditLogs: pushAuditLog(
+        prev,
+        {
+          ...actorCtx,
+          action: 'Settings Updated',
+          summary: `Deleted email template "${target.title}"`,
+          affectedEntity: target.title,
+        },
+        stamp,
+      ),
+    };
+
+    return { db: { ...db, state: nextState }, result: nextState };
+  });
+}

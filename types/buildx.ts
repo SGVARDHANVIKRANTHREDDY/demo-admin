@@ -186,6 +186,13 @@ export interface MonthlyMetric {
   registrations: number;
 }
 
+export interface EmailAttachmentMeta {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
 export interface EmailCampaignLog {
   id: string;
   subject: string;
@@ -196,6 +203,7 @@ export interface EmailCampaignLog {
   status: 'Sent';
   deliveryMode?: 'smtp' | 'server_queue';
   sampleRecipients: string[];
+  attachments?: EmailAttachmentMeta[];
   rolePreviews?: {
     role: string;
     recipientEmail: string;
@@ -266,6 +274,27 @@ export interface MailMessage {
   inReplyToId?: string;
   recipientCount?: number;
   deliveryMode?: 'smtp' | 'server_queue';
+  attachments?: EmailAttachmentMeta[];
+}
+
+export type EmailTemplateCategory =
+  | 'Academic Notice'
+  | 'Project Review'
+  | 'Event Invitation'
+  | 'Compliance'
+  | 'External Outreach'
+  | 'General';
+
+export interface EmailTemplate {
+  id: string;
+  title: string;
+  category: EmailTemplateCategory;
+  description: string;
+  subject: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
 }
 
 export interface BuildXState {
@@ -279,6 +308,7 @@ export interface BuildXState {
   notifications: NotificationItem[];
   monthlyMetrics: MonthlyMetric[];
   emailLogs: EmailCampaignLog[];
+  emailTemplates: EmailTemplate[];
   mailbox: MailMessage[];
   auditLogs: AuditLogEntry[];
   activeRolePreview: RoleId;

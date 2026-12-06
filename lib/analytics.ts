@@ -32,10 +32,12 @@ export interface DashboardMetrics {
   vacantHods: number;
   activePrincipals: number;
   totalPrincipals: number;
+  institutionsCovered: number;
   totalProjectsDisplay: number;
   pendingApprovals: number;
   pipeline: Record<ProjectStatus, number>;
   approvalRatePercent: number;
+  latestMonthlyRegistrations: number;
 }
 
 export function computeDashboardMetrics(state: BuildXState): DashboardMetrics {
@@ -44,6 +46,9 @@ export function computeDashboardMetrics(state: BuildXState): DashboardMetrics {
   const assignedHods = state.departments.filter((d) => Boolean(d.hodName && d.hodName.trim())).length;
   const vacantHods = state.departments.length - assignedHods;
   const activePrincipals = state.principals.filter((p) => p.active).length;
+  const institutionsCovered = new Set(
+    state.principals.map((p) => p.institution.trim().toLowerCase()).filter(Boolean),
+  ).size;
   const totalProjectsDisplay = state.departments.reduce((sum, d) => sum + d.projectCount, 0);
 
   const pipeline: Record<ProjectStatus, number> = {
@@ -61,6 +66,10 @@ export function computeDashboardMetrics(state: BuildXState): DashboardMetrics {
   const decidedCount = pipeline.Approved + pipeline.Rejected;
   const approvalRatePercent =
     decidedCount > 0 ? Math.round((pipeline.Approved / decidedCount) * 100) : 0;
+  const latestMonthlyRegistrations =
+    state.monthlyMetrics.length > 0
+      ? state.monthlyMetrics[state.monthlyMetrics.length - 1].registrations
+      : state.students.length;
 
   return {
     totalStudentsDisplay,
@@ -70,10 +79,12 @@ export function computeDashboardMetrics(state: BuildXState): DashboardMetrics {
     vacantHods,
     activePrincipals,
     totalPrincipals: state.principals.length,
+    institutionsCovered,
     totalProjectsDisplay,
     pendingApprovals: pipeline.Pending,
     pipeline,
     approvalRatePercent,
+    latestMonthlyRegistrations,
   };
 }
 
@@ -1274,6 +1285,133 @@ export function filterVerifiedProjects(
       (rec.note ?? '').toLowerCase().includes(q)
     );
   });
+}
+
+export const EMAIL_TEMPLATE_CATEGORIES = [
+  'Academic Notice',
+  'Project Review',
+  'Event Invitation',
+  'Compliance',
+  'External Outreach',
+  'General',
+] as const;
+
+export function validateEmailTemplateInput(input: {
+  title: string;
+  category: string;
+  subject: string;
+  body: string;
+}): ValidationResult {
+  const errors: Record<string, string> = {};
+  if (!input.title.trim()) {
+    errors.title = 'Template name is required.';
+  } else if (input.title.trim().length > 100) {
+    errors.title = 'Template name must be 100 characters or fewer.';
+  }
+  if (!EMAIL_TEMPLATE_CATEGORIES.includes(input.category as (typeof EMAIL_TEMPLATE_CATEGORIES)[number])) {
+    errors.category = 'Select a valid template category.';
+  }
+  if (!input.subject.trim()) {
+    errors.subject = 'Email subject is required.';
+  }
+  if (!input.body.trim()) {
+    errors.body = 'Message body is required.';
+  }
+  return { valid: Object.keys(errors).length === 0, errors };
+}
+
+export function filterEmailTemplates<
+  T extends {
+    title: string;
+    category: string;
+    description: string;
+    subject: string;
+    body: string;
+  },
+>(templates: T[], query: string, category: string): T[] {
+  const q = query.trim().toLowerCase();
+  return templates.filter((tpl) => {
+    if (category !== 'All' && tpl.category !== category) return false;
+    if (!q) return true;
+    return (
+      tpl.title.toLowerCase().includes(q) ||
+      tpl.description.toLowerCase().includes(q) ||
+      tpl.subject.toLowerCase().includes(q) ||
+      tpl.body.toLowerCase().includes(q) ||
+      tpl.category.toLowerCase().includes(q)
+    );
+  });
+}
+
+export const EMAIL_ATTACHMENT_MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per file
+export const EMAIL_ATTACHMENT_MAX_TOTAL_BYTES = 25 * 1024 * 1024; // 25 MB total (Gmail parity)
+export const EMAIL_ATTACHMENT_MAX_COUNT = 10;
+
+const BLOCKED_ATTACHMENT_EXTENSIONS = new Set([
+  '.exe',
+  '.bat',
+  '.cmd',
+  '.com',
+  '.msi',
+  '.scr',
+  '.pif',
+  '.vbs',
+  '.vbe',
+  '.js',
+  '.jse',
+  '.wsf',
+  '.sh',
+  '.ps1',
+  '.dll',
+]);
+
+export function sanitizeAttachmentFileName(rawName: string): string {
+  const normalized = rawName.replace(/\\/g, '/').split('/').pop() ?? 'attachment';
+  const stripped = normalized
+    .replace(/[\u0000-\u001f\u007f"<>|:*?]/g, '')
+    .trim();
+  const safe = stripped.replace(/^\.+/, '');
+  return (safe || 'attachment').slice(0, 140);
+}
+
+export function getAttachmentExtension(fileName: string): string {
+  const clean = sanitizeAttachmentFileName(fileName).toLowerCase();
+  const idx = clean.lastIndexOf('.');
+  return idx > 0 ? clean.slice(idx) : '';
+}
+
+export function formatAttachmentSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function validateAttachmentMetadata(input: {
+  fileName: string;
+  sizeBytes: number;
+}): { valid: boolean; error?: string } {
+  const cleanName = sanitizeAttachmentFileName(input.fileName);
+  if (!cleanName) {
+    return { valid: false, error: 'Attachment filename is invalid.' };
+  }
+  const ext = getAttachmentExtension(cleanName);
+  if (ext && BLOCKED_ATTACHMENT_EXTENSIONS.has(ext)) {
+    return {
+      valid: false,
+      error: `For security reasons, executable file "${cleanName}" (${ext}) cannot be attached.`,
+    };
+  }
+  if (!Number.isFinite(input.sizeBytes) || input.sizeBytes <= 0) {
+    return { valid: false, error: `File "${cleanName}" is empty.` };
+  }
+  if (input.sizeBytes > EMAIL_ATTACHMENT_MAX_FILE_BYTES) {
+    return {
+      valid: false,
+      error: `File "${cleanName}" exceeds the 10 MB per-file limit.`,
+    };
+  }
+  return { valid: true };
 }
 
 

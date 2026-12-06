@@ -40,13 +40,17 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  EmailAttachmentList,
+  EmailAttachmentsBar,
+} from '@/components/settings/EmailAttachmentsBar';
 import { useBuildX } from '@/context/BuildXContext';
 import {
   type BulkEmailRecipient,
   formatFormalEmailForRecipient,
   validateBulkEmailInput,
 } from '@/lib/analytics';
-import type { EmailCampaignLog } from '@/types/buildx';
+import type { EmailAttachmentMeta, EmailCampaignLog } from '@/types/buildx';
 
 interface UploadedFileSummary {
   fileName: string;
@@ -71,10 +75,22 @@ export function ExternalBulkEmailPanel({
   senderName,
   senderEmail,
   smtpHost,
+  subject: controlledSubject,
+  body: controlledBody,
+  onSubjectChange,
+  onBodyChange,
+  appliedTemplateTitle,
+  onDismissTemplate,
 }: {
   senderName: string;
   senderEmail: string;
   smtpHost: string;
+  subject?: string;
+  body?: string;
+  onSubjectChange?: (value: string) => void;
+  onBodyChange?: (value: string) => void;
+  appliedTemplateTitle?: string | null;
+  onDismissTemplate?: () => void;
 }) {
   const { state, sendBulkEmail, showToast } = useBuildX();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -86,8 +102,13 @@ export function ExternalBulkEmailPanel({
   const [extracting, setExtracting] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
 
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
+  const [localSubject, setLocalSubject] = useState('');
+  const [localBody, setLocalBody] = useState('');
+  const subject = controlledSubject ?? localSubject;
+  const body = controlledBody ?? localBody;
+  const setSubject = onSubjectChange ?? setLocalSubject;
+  const setBody = onBodyChange ?? setLocalBody;
+  const [attachments, setAttachments] = useState<EmailAttachmentMeta[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [inspectedEmail, setInspectedEmail] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -253,12 +274,15 @@ export function ExternalBulkEmailPanel({
       body,
       audienceSummary,
       recipients: dispatchRecipients,
+      attachments,
     });
     setSending(false);
     if (ok) {
       setConfirmOpen(false);
       setSubject('');
       setBody('');
+      setAttachments([]);
+      onDismissTemplate?.();
       handleClearUploaded();
     }
   };
@@ -489,6 +513,27 @@ export function ExternalBulkEmailPanel({
             </div>
 
             <div className="space-y-4">
+              {appliedTemplateTitle && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] px-3 py-2 text-xs">
+                  <span className="text-slate-700">
+                    Loaded from template:{' '}
+                    <strong className="font-semibold text-[var(--bx-accent-soft-text)]">
+                      {appliedTemplateTitle}
+                    </strong>
+                  </span>
+                  {onDismissTemplate && (
+                    <button
+                      type="button"
+                      aria-label="Dismiss loaded template notice"
+                      onClick={onDismissTemplate}
+                      className="rounded p-0.5 text-slate-500 hover:bg-white hover:text-slate-800 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <Label htmlFor="external-bulk-subject" className="text-xs">
                   Email subject
@@ -524,6 +569,13 @@ export function ExternalBulkEmailPanel({
                 />
                 {errors.body && <p className="text-xs text-rose-600">{errors.body}</p>}
               </div>
+
+              <EmailAttachmentsBar
+                attachments={attachments}
+                onChange={setAttachments}
+                inputId="external-attachments-input"
+                disabled={sending || extracting}
+              />
 
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -568,6 +620,8 @@ export function ExternalBulkEmailPanel({
                 onClick={() => {
                   setSubject('');
                   setBody('');
+                  setAttachments([]);
+                  onDismissTemplate?.();
                   setErrors({});
                 }}
                 className="bg-white text-xs"
@@ -688,6 +742,8 @@ export function ExternalBulkEmailPanel({
               </div>
             </div>
 
+            <EmailAttachmentList attachments={attachments} allowDownload={false} />
+
             <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 font-sans text-xs leading-relaxed text-slate-800">
               {formatFormalEmailForRecipient(previewRecipient, {
                 subject,
@@ -718,6 +774,7 @@ export function ExternalBulkEmailPanel({
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
+            <EmailAttachmentList attachments={inspectedLog?.attachments} />
             {inspectedLog?.rolePreviews?.map((rp) => (
               <div
                 key={`${rp.role}-${rp.recipientEmail}`}

@@ -4,7 +4,9 @@ import {
   validateBulkEmailInput,
 } from '@/lib/analytics';
 import { guardMutation } from '@/lib/api-guard';
+import { resolveVerifiedAttachmentsOnServer } from '@/lib/email-attachments';
 import { sendAndLogEmailCampaign } from '@/lib/server-store';
+import type { EmailAttachmentMeta } from '@/types/buildx';
 
 export async function POST(req: NextRequest) {
   const denied = guardMutation(req);
@@ -17,6 +19,7 @@ export async function POST(req: NextRequest) {
       audienceSummary?: string;
       recipients?: BulkEmailRecipient[];
       invalidEmails?: string[];
+      attachments?: EmailAttachmentMeta[];
     };
 
     const subject = String(body.subject ?? '');
@@ -35,11 +38,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ errors: validation.errors }, { status: 400 });
     }
 
+    const attachmentCheck = await resolveVerifiedAttachmentsOnServer(body.attachments);
+    if (attachmentCheck.error) {
+      return NextResponse.json({ error: attachmentCheck.error }, { status: 400 });
+    }
+
     const result = await sendAndLogEmailCampaign({
       subject: subject.trim(),
       body: messageBody.trim(),
       audienceSummary: String(body.audienceSummary ?? `${recipients.length} recipients`),
       recipients,
+      attachments: attachmentCheck.attachments,
     });
 
     return NextResponse.json(result);

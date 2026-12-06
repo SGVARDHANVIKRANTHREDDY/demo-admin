@@ -85,19 +85,25 @@ export function readSessionFromRequest(req: NextRequest): { signedOut: boolean }
   return { signedOut: payload.signedOut };
 }
 
-export function attachSessionCookie(res: NextResponse, signedOut: boolean): void {
+export function attachSessionCookie(
+  res: NextResponse,
+  signedOut: boolean,
+  req?: NextRequest,
+): void {
   const token = signSessionToken({
     sub: 'surya',
     signedOut,
     iat: Date.now(),
   });
+  const isHttps = req
+    ? req.headers.get('x-forwarded-proto') === 'https' || req.nextUrl.protocol === 'https:'
+    : process.env.NODE_ENV === 'production';
+
   const cookieParts = [
     `${SESSION_COOKIE_NAME}=${token}`,
     'Path=/',
     'HttpOnly',
-    'Secure',
-    'SameSite=None',
-    'Partitioned',
+    ...(isHttps ? ['Secure', 'SameSite=None', 'Partitioned'] : ['SameSite=Lax']),
     `Max-Age=${60 * 60 * 24 * 7}`,
   ];
   res.headers.append('Set-Cookie', cookieParts.join('; '));

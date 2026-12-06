@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { LogIn } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [password, setPassword] = useState('');
   const [signInError, setSignInError] = useState('');
   const [signingIn, setSigningIn] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-page', activePageKey);
+  }, [activePageKey]);
 
   if (isSignedOut) {
     const platformName = state.settings.general.platformName || 'BuildX';
@@ -44,7 +48,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <Card className="w-full max-w-md border-slate-200 shadow-xs">
           <CardContent className="space-y-5 px-6 py-8">
-            <div className="text-center space-y-2">
+            <div className="space-y-2 text-center">
               <div
                 className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl text-sm font-bold text-white"
                 style={{ backgroundColor: 'var(--bx-accent)' }}
@@ -59,7 +63,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {platformHandle}.edu) has ended on {platformName}.
               </p>
             </div>
-
             <form onSubmit={handleSignIn} className="space-y-4">
               {needsPassword && (
                 <div className="space-y-1.5">
@@ -82,7 +85,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   )}
                 </div>
               )}
-
               <Button type="submit" disabled={signingIn} className="w-full gap-2 text-xs">
                 <LogIn className="h-3.5 w-3.5" />
                 {signingIn ? 'Signing in…' : 'Return to Console'}

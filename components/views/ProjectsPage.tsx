@@ -164,16 +164,11 @@ export function ProjectsPage() {
 
       <section
         aria-labelledby="project-approvals-heading"
-        className="space-y-6 [--bx-accent:#ea580c] [--bx-accent-soft-text:#c2410c]"
+        className="space-y-6"
       >
-        <Card className="overflow-hidden border-orange-200 bg-gradient-to-r from-orange-50 via-white to-white shadow-none">
+        <Card className="bx-page-banner overflow-hidden border shadow-none">
           <CardContent className="flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-orange-200 bg-orange-100 px-2.5 py-1 text-[11px] font-semibold text-orange-800">
-                <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
-                ADMINISTRATION
-              </div>
-
               <h1
                 id="project-approvals-heading"
                 className="font-display text-2xl font-bold tracking-tight text-slate-900"
@@ -188,9 +183,9 @@ export function ProjectsPage() {
 
             <a
               href="#project-verified"
-              className="inline-flex w-fit items-center gap-2 rounded-lg border border-orange-200 bg-white px-3.5 py-2 text-xs font-semibold text-orange-800 transition-colors hover:bg-orange-50"
+              className="bx-accent-outline-btn inline-flex w-fit items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors"
             >
-              <ShieldCheck className="h-4 w-4 text-orange-600" />
+              <ShieldCheck className="h-4 w-4 text-[var(--bx-accent)]" />
               Project Verified ({allVerificationRecords.length})
             </a>
           </CardContent>
@@ -205,15 +200,15 @@ export function ProjectsPage() {
             }
           }}
         >
-          <TabsList className="h-auto flex-wrap gap-1 border border-orange-100 bg-orange-50/70 p-1">
+          <TabsList className="h-auto flex-wrap gap-1 border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] p-1">
             {TABS.map((tab) => (
               <TabsTrigger
                 key={tab}
                 value={tab}
-                className="gap-1.5 px-3 py-1.5 text-xs data-active:bg-white data-active:text-orange-700 data-active:shadow-sm"
+                className="gap-1.5 px-3 py-1.5 text-xs data-active:bg-white data-active:text-[var(--bx-accent-soft-text)] data-active:shadow-xs"
               >
                 <span>{tab}</span>
-                <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[11px] font-semibold text-orange-800 tabular-nums">
+                <span className="bx-accent-badge rounded border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums">
                   {counts[tab] ?? 0}
                 </span>
               </TabsTrigger>
@@ -221,10 +216,10 @@ export function ProjectsPage() {
           </TabsList>
         </Tabs>
 
-        <Card className="overflow-hidden border-orange-100 py-0 shadow-none">
-          <div className="flex flex-col gap-3 border-b border-orange-100 bg-orange-50/30 p-4 lg:flex-row lg:items-center lg:justify-between">
+        <Card className="overflow-hidden border-slate-200 py-0 shadow-none">
+          <div className="flex flex-col gap-3 border-b border-slate-200 bg-[var(--bx-surface-tint)] p-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="relative max-w-md flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-orange-400" />
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
                 type="text"
                 aria-label="Search projects"
@@ -234,7 +229,7 @@ export function ProjectsPage() {
                   setPage(1);
                 }}
                 placeholder="Search project title, student, or ID"
-                className="h-9 border-orange-100 bg-white pl-9 text-xs focus-visible:ring-orange-400"
+                className="h-9 border-slate-200 bg-white pl-9 text-xs"
               />
             </div>
 
@@ -250,7 +245,7 @@ export function ProjectsPage() {
               >
                 <SelectTrigger
                   aria-label="Filter by department"
-                  className="h-9 w-40 border-orange-100 bg-white text-xs"
+                  className="h-9 w-40 border-slate-200 bg-white text-xs"
                 >
                   <SelectValue>
                     {deptFilter === 'all' ? 'All departments' : deptFilter}
@@ -278,7 +273,7 @@ export function ProjectsPage() {
               >
                 <SelectTrigger
                   aria-label="Filter by category"
-                  className="h-9 w-40 border-orange-100 bg-white text-xs"
+                  className="h-9 w-40 border-slate-200 bg-white text-xs"
                 >
                   <SelectValue>
                     {catFilter === 'all' ? 'All categories' : catFilter}
@@ -312,7 +307,7 @@ export function ProjectsPage() {
           ) : (
             <Table className="text-xs">
               <TableHeader>
-                <TableRow className="bg-orange-50/60 text-xs font-semibold text-slate-600 hover:bg-orange-50/60">
+                <TableRow className="bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
                   <TableHead className="px-4">Project</TableHead>
                   <TableHead className="px-4">Student</TableHead>
                   <TableHead className="px-4">Department</TableHead>
@@ -328,7 +323,7 @@ export function ProjectsPage() {
                     p.status === 'Pending' || p.status === 'Under Review';
 
                   return (
-                    <TableRow key={p.id} className="transition-colors hover:bg-orange-50/40">
+                    <TableRow key={p.id} className="transition-colors hover:bg-[var(--bx-surface-tint)]">
                       <TableCell className="px-4 py-3">
                         <a
                           href={`/projects/${p.id}`}
@@ -336,7 +331,7 @@ export function ProjectsPage() {
                             e.preventDefault();
                             navigate(`/projects/${p.id}`);
                           }}
-                          className="font-semibold text-slate-900 transition-colors hover:text-orange-700"
+                          className="font-semibold text-slate-900 transition-colors hover:text-[var(--bx-accent-soft-text)]"
                         >
                           {p.title}
                         </a>
@@ -482,10 +477,10 @@ export function ProjectsPage() {
         aria-labelledby="project-verified-heading"
         className="space-y-5 border-t border-slate-200 pt-8"
       >
-        <Card className="border-emerald-200 bg-gradient-to-r from-emerald-50/70 via-white to-white shadow-none">
+        <Card className="border-slate-200 bg-white shadow-none">
           <CardContent className="flex flex-col gap-3 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-100 text-emerald-700">
+              <span className="bx-accent-icon mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border">
                 <ShieldCheck className="h-5 w-5" />
               </span>
 
@@ -531,15 +526,15 @@ export function ProjectsPage() {
             }
           }}
         >
-          <TabsList className="h-auto flex-wrap gap-1 border border-emerald-100 bg-emerald-50/70 p-1">
+          <TabsList className="h-auto flex-wrap gap-1 border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] p-1">
             {VERIFIED_TABS.map((tab) => (
               <TabsTrigger
                 key={tab}
                 value={tab}
-                className="gap-1.5 px-3 py-1.5 text-xs data-active:bg-white data-active:text-emerald-700 data-active:shadow-sm"
+                className="gap-1.5 px-3 py-1.5 text-xs data-active:bg-white data-active:text-[var(--bx-accent-soft-text)] data-active:shadow-xs"
               >
                 <span>{tab === 'All' ? 'All Verified & Reviewed' : tab}</span>
-                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 tabular-nums">
+                <span className="bx-accent-badge rounded border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums">
                   {verifiedCounts[tab] ?? 0}
                 </span>
               </TabsTrigger>
@@ -547,10 +542,10 @@ export function ProjectsPage() {
           </TabsList>
         </Tabs>
 
-        <Card className="overflow-hidden border-emerald-100 py-0 shadow-none">
-          <div className="flex flex-col gap-3 border-b border-emerald-100 bg-emerald-50/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <Card className="overflow-hidden border-slate-200 py-0 shadow-none">
+          <div className="flex flex-col gap-3 border-b border-slate-200 bg-[var(--bx-surface-tint)] p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative max-w-md flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-emerald-500" />
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
 
               <Input
                 type="text"
@@ -561,7 +556,7 @@ export function ProjectsPage() {
                   setVerifiedPage(1);
                 }}
                 placeholder="Search by project, student, or verifier admin name…"
-                className="h-9 border-emerald-100 bg-white pl-9 text-xs focus-visible:ring-emerald-400"
+                className="h-9 border-slate-200 bg-white pl-9 text-xs"
               />
             </div>
 
@@ -583,7 +578,7 @@ export function ProjectsPage() {
           ) : (
             <Table className="text-xs">
               <TableHeader>
-                <TableRow className="bg-emerald-50/60 text-xs font-semibold text-slate-600 hover:bg-emerald-50/60">
+                <TableRow className="bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
                   <TableHead className="px-4">Project</TableHead>
                   <TableHead className="px-4">Student &amp; Dept</TableHead>
                   <TableHead className="px-4">Decision</TableHead>
@@ -597,7 +592,7 @@ export function ProjectsPage() {
                 {paginatedVerified.map((rec) => (
                   <TableRow
                     key={rec.project.id}
-                    className="transition-colors hover:bg-emerald-50/40"
+                    className="transition-colors hover:bg-[var(--bx-surface-tint)]"
                   >
                     <TableCell className="px-4 py-3">
                       <a
@@ -606,7 +601,7 @@ export function ProjectsPage() {
                           e.preventDefault();
                           navigate(`/projects/${rec.project.id}`);
                         }}
-                        className="font-semibold text-slate-900 transition-colors hover:text-emerald-700"
+                        className="font-semibold text-slate-900 transition-colors hover:text-[var(--bx-accent-soft-text)]"
                       >
                         {rec.project.title}
                       </a>

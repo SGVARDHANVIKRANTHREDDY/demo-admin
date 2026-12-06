@@ -16,6 +16,9 @@ import type {
   AccountStatus,
   BuildXState,
   Department,
+  EmailAttachmentMeta,
+  EmailTemplate,
+  EmailTemplateCategory,
   MailMessage,
   MailRecipientRef,
   PlatformSettings,
@@ -65,6 +68,7 @@ interface ApiStateResponse {
   recipientsCount?: number;
   message?: string | MailMessage;
   draft?: MailMessage;
+  template?: EmailTemplate;
 }
 
 interface BuildXContextValue {
@@ -114,7 +118,16 @@ interface BuildXContextValue {
     audienceSummary: string;
     recipients: BulkEmailRecipient[];
     invalidEmails?: string[];
+    attachments?: EmailAttachmentMeta[];
   }) => Promise<boolean>;
+  createEmailTemplate: (input: {
+    title: string;
+    category: EmailTemplateCategory;
+    description: string;
+    subject: string;
+    body: string;
+  }) => Promise<{ ok: boolean; template?: EmailTemplate; errors?: Record<string, string> }>;
+  deleteEmailTemplate: (id: string) => Promise<boolean>;
   testSmtpSettings: (config: PlatformSettings['email']) => Promise<boolean>;
   mutateMail: (
     id: string,
@@ -147,6 +160,7 @@ interface BuildXContextValue {
     inReplyToId?: string;
     category?: string;
     projectCode?: string;
+    attachments?: EmailAttachmentMeta[];
   }) => Promise<{ ok: boolean; message?: MailMessage; errors?: Record<string, string> }>;
   saveMailDraft: (input: {
     draftId?: string;
@@ -155,6 +169,7 @@ interface BuildXContextValue {
     subject: string;
     body: string;
     projectCode?: string;
+    attachments?: EmailAttachmentMeta[];
   }) => Promise<{ ok: boolean; draft?: MailMessage; errors?: Record<string, string> }>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
@@ -516,12 +531,58 @@ export function BuildXProvider({
       audienceSummary: string;
       recipients: BulkEmailRecipient[];
       invalidEmails?: string[];
+      attachments?: EmailAttachmentMeta[];
     }) => {
       const data = await mutateApi('/api/email/send', 'POST', input);
       if (!data) return false;
+      const attCount = input.attachments?.length ?? 0;
       showToast(
-        `Formal email "${input.subject.trim()}" dispatched to ${input.recipients.length} recipient(s).`,
+        attCount > 0
+          ? `Formal email "${input.subject.trim()}" with ${attCount} attachment(s) dispatched to ${input.recipients.length} recipient(s).`
+          : `Formal email "${input.subject.trim()}" dispatched to ${input.recipients.length} recipient(s).`,
       );
+      return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const createEmailTemplate = useCallback(
+    async (input: {
+      title: string;
+      category: EmailTemplateCategory;
+      description: string;
+      subject: string;
+      body: string;
+    }): Promise<{ ok: boolean; template?: EmailTemplate; errors?: Record<string, string> }> => {
+      try {
+        const res = await fetch('/api/email/templates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        const data = (await res.json()) as ApiStateResponse;
+        if (!res.ok) {
+          if (res.status === 401) setIsSignedOut(true);
+          const firstFieldErr = data.errors ? Object.values(data.errors)[0] : undefined;
+          showToast(data.error ?? firstFieldErr ?? 'Failed to save template.', 'error');
+          return { ok: false, errors: data.errors };
+        }
+        if (data.state) setState(data.state);
+        showToast(`Template "${input.title.trim()}" added to existing templates.`);
+        return { ok: true, template: data.template };
+      } catch {
+        showToast('Network error saving email template.', 'error');
+        return { ok: false };
+      }
+    },
+    [showToast],
+  );
+
+  const deleteEmailTemplate = useCallback(
+    async (id: string) => {
+      const data = await mutateApi(`/api/email/templates/${encodeURIComponent(id)}`, 'DELETE');
+      if (!data) return false;
+      showToast('Email template removed.', 'info');
       return true;
     },
     [mutateApi, showToast],
@@ -603,6 +664,7 @@ export function BuildXProvider({
       inReplyToId?: string;
       category?: string;
       projectCode?: string;
+      attachments?: EmailAttachmentMeta[];
     }): Promise<{ ok: boolean; message?: MailMessage; errors?: Record<string, string> }> => {
       try {
         const res = await fetch('/api/mail/compose', {
@@ -618,8 +680,11 @@ export function BuildXProvider({
           return { ok: false, errors: data.errors };
         }
         if (data.state) setState(data.state);
+        const attCount = input.attachments?.length ?? 0;
         showToast(
-          `Email "${input.subject.trim()}" sent to ${input.to.length} recipient(s).`,
+          attCount > 0
+            ? `Email "${input.subject.trim()}" with ${attCount} attachment(s) sent to ${input.to.length} recipient(s).`
+            : `Email "${input.subject.trim()}" sent to ${input.to.length} recipient(s).`,
         );
         return {
           ok: true,
@@ -641,6 +706,7 @@ export function BuildXProvider({
       subject: string;
       body: string;
       projectCode?: string;
+      attachments?: EmailAttachmentMeta[];
     }): Promise<{ ok: boolean; draft?: MailMessage; errors?: Record<string, string> }> => {
       try {
         const res = await fetch('/api/mail/compose', {
@@ -781,6 +847,8 @@ export function BuildXProvider({
       addProjectComment,
       updateSettings,
       sendBulkEmail,
+      createEmailTemplate,
+      deleteEmailTemplate,
       testSmtpSettings,
       mutateMail,
       bulkMutateMail,
@@ -824,6 +892,8 @@ export function BuildXProvider({
       addProjectComment,
       updateSettings,
       sendBulkEmail,
+      createEmailTemplate,
+      deleteEmailTemplate,
       testSmtpSettings,
       mutateMail,
       bulkMutateMail,

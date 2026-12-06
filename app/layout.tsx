@@ -1,29 +1,10 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
-import { DM_Sans, JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import { AppShell } from '@/components/AppShell';
 import { BuildXProvider } from '@/context/BuildXContext';
 import { verifySessionToken } from '@/lib/auth';
 import { getPublicBuildXState } from '@/lib/server-store';
 import './globals.css';
-
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['500', '600', '700'],
-  variable: '--font-plus-jakarta',
-});
-
-const dmSans = DM_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-dm-sans',
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-jetbrains-mono',
-});
 
 export const metadata: Metadata = {
   title: 'BuildX Admin Console',
@@ -53,11 +34,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const initialState = await getPublicBuildXState();
 
   return (
-    <html
-      lang="en"
-      className={`${plusJakartaSans.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
-      data-page="dashboard"
-    >
+    <html lang="en" data-page="dashboard">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+        />
+      </head>
       <body className="bg-slate-50 text-slate-900 antialiased" suppressHydrationWarning>
         <BuildXProvider initialState={initialState} initialSignedOut={initialSignedOut}>
           <AppShell>{children}</AppShell>

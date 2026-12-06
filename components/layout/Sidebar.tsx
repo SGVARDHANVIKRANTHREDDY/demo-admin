@@ -1,4 +1,3 @@
-
 'use client';
 
 import React from 'react';
@@ -15,7 +14,6 @@ import {
   Settings,
   UserCheck,
 } from 'lucide-react';
-import { Separator } from '@/components/ui/input-primitives';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useBuildX } from '@/context/BuildXContext';
 import { computeDashboardMetrics, countMailboxFolders } from '@/lib/analytics';
@@ -80,29 +78,35 @@ export function Sidebar() {
           prefetch={false}
           onClick={() => setMobileNavOpen(false)}
           aria-current={active ? 'page' : undefined}
-          className={`group flex items-center justify-between gap-3 rounded-xl px-3 py-3 text-[13px] transition-all duration-200 ${
+          className={`group flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-[13px] transition-colors duration-150 whitespace-nowrap ${
             active
-              ? 'bg-blue-500/15 text-white shadow-sm ring-1 ring-blue-400/20'
+              ? 'bg-white/12 text-white ring-1 ring-white/15'
               : 'text-slate-400 hover:bg-white/5 hover:text-white'
           }`}
         >
           <span className="flex min-w-0 items-center gap-3">
-            <Icon
-              className={`h-[18px] w-[18px] shrink-0 ${
+            <span
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors"
+              style={
                 active
-                  ? 'text-blue-400'
-                  : 'text-slate-500 group-hover:text-slate-200'
-              }`}
-            />
+                  ? { backgroundColor: 'var(--bx-accent)', color: '#ffffff' }
+                  : undefined
+              }
+            >
+              <Icon
+                className={`h-4 w-4 shrink-0 ${
+                  active ? 'text-white' : 'text-slate-400 group-hover:text-slate-200'
+                }`}
+              />
+            </span>
             <span className="truncate font-medium">{item.label}</span>
           </span>
-
           {typeof item.badge === 'number' && item.badge > 0 && (
             <span
-              className={`flex h-5 min-w-5 items-center justify-center rounded-md px-1.5 text-[10px] font-bold ${
+              className={`flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold tabular-nums ${
                 active
-                  ? 'bg-blue-500 text-white'
-                  : 'bg-amber-500/15 text-amber-400'
+                  ? 'bg-white text-slate-900'
+                  : 'bg-white/10 text-slate-200'
               }`}
             >
               {item.badge}
@@ -114,26 +118,27 @@ export function Sidebar() {
   };
 
   const sidebarContent = (
-    <div className="flex h-full w-64 flex-col bg-[#111827] text-white">
-
+    <div className="flex h-full w-64 flex-col bg-[#0f172a] text-white">
       {/* Brand */}
-      <div className="flex h-[76px] items-center gap-3 border-b border-white/10 px-5">
+      <div className="flex h-[72px] items-center gap-3 border-b border-white/10 px-5">
         <Link
           href="/"
           prefetch={false}
           onClick={() => setMobileNavOpen(false)}
-          aria-label="BuildX Admin Console"
+          aria-label={`${state.settings.general.platformName} Admin Console`}
           className="flex min-w-0 items-center gap-3"
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white shadow-lg shadow-blue-900/30">
+          <span
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm font-bold text-white transition-colors"
+            style={{ backgroundColor: 'var(--bx-accent)' }}
+          >
             BX
           </span>
-
           <span className="min-w-0">
-            <span className="block truncate text-[15px] font-bold tracking-wide text-white">
+            <span className="block truncate font-display text-[15px] font-bold tracking-tight text-white">
               {state.settings.general.platformName}
             </span>
-            <span className="mt-0.5 block text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500">
+            <span className="block text-[11px] font-medium text-slate-400">
               Admin Console
             </span>
           </span>
@@ -143,56 +148,45 @@ export function Sidebar() {
       {/* Navigation */}
       <nav
         aria-label="Main navigation"
-        className="flex-1 space-y-7 overflow-y-auto px-4 py-7"
+        className="flex-1 space-y-6 overflow-y-auto px-3.5 py-6"
       >
         <div>
-          <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+          <p className="mb-2.5 px-3 text-[11px] font-medium text-slate-400">
             Workspace
           </p>
-          <ul className="space-y-1.5">
-            {mainMenu.map(renderNavLink)}
-          </ul>
+          <ul className="space-y-1">{mainMenu.map(renderNavLink)}</ul>
         </div>
-
         <div>
-          <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+          <p className="mb-2.5 px-3 text-[11px] font-medium text-slate-400">
             Administration
           </p>
-          <ul className="space-y-1.5">
-            {systemMenu.map(renderNavLink)}
-          </ul>
+          <ul className="space-y-1">{systemMenu.map(renderNavLink)}</ul>
         </div>
       </nav>
 
       {/* Help Section */}
       <div className="border-t border-white/10 p-4">
-        <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
+        <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5">
           <div className="flex items-center gap-2">
-            <HelpCircle className="h-4 w-4 text-blue-400" />
+            <HelpCircle className="h-4 w-4 text-slate-300" />
             <span className="text-xs font-semibold text-white">
               Need help?
             </span>
           </div>
-
-          <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-            Browse the admin guide for {state.settings.general.platformName}.
+          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+            Browse the administrator guide for {state.settings.general.platformName}.
           </p>
-
           <button
             type="button"
             onClick={() => {
               setMobileNavOpen(false);
               setDocsModalOpen(true);
             }}
-            className="mt-3 text-xs font-semibold text-blue-400 transition-colors hover:text-blue-300"
+            className="mt-2.5 text-xs font-semibold text-white/90 underline-offset-2 transition-colors hover:text-white hover:underline cursor-pointer"
           >
             Open documentation →
           </button>
         </div>
-
-        <p className="mt-4 text-center text-[10px] text-slate-600">
-          BuildX Admin Platform
-        </p>
       </div>
     </div>
   );
@@ -202,16 +196,13 @@ export function Sidebar() {
       <aside className="hidden shrink-0 border-r border-slate-800 lg:sticky lg:top-0 lg:block lg:h-screen lg:w-64">
         {sidebarContent}
       </aside>
-
       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <SheetContent
           side="left"
-          className="w-64 border-slate-800 bg-[#111827] p-0 sm:max-w-64"
+          className="w-64 border-slate-800 bg-[#0f172a] p-0 sm:max-w-64"
           showCloseButton
         >
-          <SheetTitle className="sr-only">
-            Navigation menu
-          </SheetTitle>
+          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
           {sidebarContent}
         </SheetContent>
       </Sheet>

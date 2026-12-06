@@ -13,6 +13,6 @@ export async function POST(req: NextRequest) {
     platformName: state.settings.general.platformName,
     hasCustomPassword: Boolean(state.hasCustomPassword),
   });
-  attachSessionCookie(res, true);
+  attachSessionCookie(res, true, req);
   return res;
 }

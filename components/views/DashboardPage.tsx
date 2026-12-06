@@ -63,7 +63,6 @@ export function DashboardPage() {
       deltaText: 'vs last semester',
       deltaTone: 'text-emerald-700 bg-emerald-50 border border-emerald-200',
       icon: GraduationCap,
-      iconTone: 'bg-blue-50 text-blue-700 border border-blue-200',
     },
     {
       label: 'Total Departments',
@@ -72,7 +71,6 @@ export function DashboardPage() {
       deltaText: `${metrics.activeDepartments} active`,
       deltaTone: '',
       icon: Building2,
-      iconTone: 'bg-blue-50 text-blue-700 border border-blue-200',
     },
     {
       label: 'Total HODs',
@@ -86,16 +84,14 @@ export function DashboardPage() {
             }`,
       deltaTone: '',
       icon: Users,
-      iconTone: 'bg-blue-50 text-blue-700 border border-blue-200',
     },
     {
       label: 'Principals',
       value: String(metrics.totalPrincipals),
       delta: null,
-      deltaText: `across ${metrics.totalPrincipals} institutions`,
+      deltaText: `across ${metrics.institutionsCovered} institutions`,
       deltaTone: '',
       icon: UserCheck,
-      iconTone: 'bg-blue-50 text-blue-700 border border-blue-200',
     },
     {
       label: 'Total Projects',
@@ -104,69 +100,59 @@ export function DashboardPage() {
       deltaText: 'this month',
       deltaTone: 'text-emerald-700 bg-emerald-50 border border-emerald-200',
       icon: FolderKanban,
-      iconTone: 'bg-blue-50 text-blue-700 border border-blue-200',
     },
     {
       label: 'Pending Approvals',
       value: String(metrics.pendingApprovals),
-      delta: '+3',
-      deltaText: 'since yesterday',
-      deltaTone: 'text-amber-700 bg-amber-50 border border-amber-200',
+      delta: metrics.pendingApprovals > 0 ? 'Active queue' : 'All clear',
+      deltaText: 'awaiting review',
+      deltaTone:
+        metrics.pendingApprovals > 0
+          ? 'text-amber-800 bg-amber-50 border border-amber-200'
+          : 'text-emerald-700 bg-emerald-50 border border-emerald-200',
       icon: Hourglass,
-      iconTone: 'bg-blue-50 text-blue-700 border border-blue-200',
     },
   ];
 
   const recentStudents = state.students.slice(0, 6);
-
   const topDepartments = state.departments;
-
   const maxDeptProjects = Math.max(
     1,
     ...topDepartments.map((d) => d.projectCount),
   );
 
   return (
-    <div
-      className="space-y-6 [--page-accent:#2563eb] [--page-accent-light:#eff6ff] [--page-accent-border:#bfdbfe]"
-    >
-      {/* Welcome Banner */}
-      <Card className="overflow-hidden border-blue-200 bg-gradient-to-r from-blue-50 via-white to-blue-100/70 shadow-none">
+    <div className="space-y-6">
+      {/* Welcome Banner — Google Cobalt Blue Palette */}
+      <Card className="bx-page-banner overflow-hidden border shadow-none">
         <CardContent className="flex flex-col gap-5 px-6 py-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="max-w-xl">
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white px-3 py-1">
-              <span className="h-2 w-2 rounded-full bg-blue-600" />
-              <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-blue-700">
-                Admin Overview
-              </span>
-            </div>
-
-            <p className="min-h-4 text-xs font-semibold text-blue-600">
-              {todayDisplay}
+            <p className="min-h-4 text-xs font-medium text-[var(--bx-accent-soft-text)]">
+              Institutional overview{todayDisplay ? ` · ${todayDisplay}` : ''}
             </p>
 
-            <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl text-balance">
               Good morning, Surya
             </h1>
 
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              <span className="font-semibold text-blue-700 tabular-nums">
+              <span className="font-semibold text-[var(--bx-accent-soft-text)] tabular-nums">
                 {metrics.pendingApprovals}
               </span>{' '}
               projects are awaiting review and{' '}
               <span className="font-semibold text-slate-900 tabular-nums">
-                38
+                {metrics.latestMonthlyRegistrations}
               </span>{' '}
-              students registered today across{' '}
+              student accounts were registered in the current cycle across{' '}
               {state.settings.general.platformName}.
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2 lg:max-w-md lg:justify-end">
+          <div className="flex flex-wrap gap-2.5 lg:max-w-md lg:justify-end">
             <Button
               type="button"
               onClick={() => navigate('/projects')}
-              className="gap-1.5 bg-blue-600 text-xs text-white hover:bg-blue-700"
+              className="bx-accent-btn gap-1.5 text-xs"
             >
               <FileCheck2 className="h-3.5 w-3.5" />
               Review projects
@@ -179,7 +165,7 @@ export function DashboardPage() {
                 setPendingCreateModal('student');
                 navigate('/students');
               }}
-              className="gap-1.5 border-blue-200 bg-white text-xs text-blue-700 hover:bg-blue-50"
+              className="bx-accent-outline-btn gap-1.5 text-xs"
             >
               <UserPlus className="h-3.5 w-3.5" />
               Add student
@@ -199,7 +185,7 @@ export function DashboardPage() {
           return (
             <Card
               key={card.label}
-              className="border-slate-200 shadow-none transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md hover:shadow-blue-100/50"
+              className="border-slate-200 shadow-none transition-colors duration-150 hover:border-[var(--bx-accent-border)]"
             >
               <CardContent className="flex items-start justify-between p-5">
                 <div>
@@ -225,7 +211,7 @@ export function DashboardPage() {
                 </div>
 
                 <span
-                  className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${card.iconTone}`}
+                  className="bx-accent-icon inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
                   aria-hidden="true"
                 >
                   <Icon className="h-4 w-4" />
@@ -255,7 +241,7 @@ export function DashboardPage() {
               variant="outline"
               size="sm"
               onClick={() => navigate('/reports')}
-              className="border-blue-200 text-xs text-blue-700 hover:bg-blue-50"
+              className="bx-accent-outline-btn text-xs"
             >
               Full report
             </Button>
@@ -359,7 +345,7 @@ export function DashboardPage() {
               variant="link"
               size="sm"
               onClick={() => navigate('/students')}
-              className="h-auto p-0 text-xs text-blue-700 hover:text-blue-800"
+              className="h-auto p-0 text-xs text-[var(--bx-accent-soft-text)]"
             >
               View all
             </Button>
