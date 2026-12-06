@@ -311,9 +311,9 @@ function SidebarInner() {
   };
 
   const sidebarContent = (
-    <div className="flex h-full w-64 flex-col bg-[#0f172a] text-white">
+    <div className="flex h-full min-h-0 w-64 flex-col bg-[#0f172a] text-white">
       {/* Brand */}
-      <div className="flex h-[72px] items-center gap-3 border-b border-white/10 px-5">
+      <div className="flex h-[72px] shrink-0 items-center gap-3 border-b border-white/10 px-5">
         <Link
           href="/"
           prefetch={false}
@@ -341,7 +341,7 @@ function SidebarInner() {
       {/* Navigation */}
       <nav
         aria-label="Main navigation"
-        className="flex-1 space-y-6 overflow-y-auto px-3.5 py-6"
+        className="bx-no-scrollbar flex-1 min-h-0 space-y-6 overflow-y-auto px-3.5 py-6"
       >
         <div>
           <p className="mb-2.5 px-3 text-[11px] font-medium text-slate-400">
@@ -360,7 +360,7 @@ function SidebarInner() {
       </nav>
 
       {/* Help Section */}
-      <div className="border-t border-white/10 p-4">
+      <div className="shrink-0 border-t border-white/10 p-4">
         <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5">
           <div className="flex items-center gap-2">
             <HelpCircle className="h-4 w-4 text-slate-300" />
