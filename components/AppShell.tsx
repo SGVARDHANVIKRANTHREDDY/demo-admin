@@ -15,6 +15,9 @@ import { GlobalCommandPalette } from '@/components/modals/GlobalCommandPalette';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { state, route, activePageKey, isSignedOut, resumeSession } = useBuildX();
+  const [identifier, setIdentifier] = useState(
+    state.currentUser?.email ?? 'surya@buildx.edu',
+  );
   const [password, setPassword] = useState('');
   const [signInError, setSignInError] = useState('');
   const [signingIn, setSigningIn] = useState(false);
@@ -32,7 +35,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       e.preventDefault();
       setSignInError('');
       setSigningIn(true);
-      const res = await resumeSession(needsPassword ? password : undefined);
+      const res = await resumeSession(
+        password || undefined,
+        identifier.trim() || undefined,
+      );
       setSigningIn(false);
       if (!res.ok) {
         setSignInError(res.error ?? 'Authentication failed.');
@@ -56,38 +62,58 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 BX
               </div>
               <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
-                Signed out
+                Sign in to {platformName}
               </h1>
               <p className="text-xs leading-relaxed text-slate-600">
-                Your session for <span className="font-medium text-slate-900">Surya</span> (surya@
-                {platformHandle}.edu) has ended on {platformName}.
+                Authenticate with your institutional email or student ID (e.g.{' '}
+                <span className="font-mono text-slate-800">surya@{platformHandle}.edu</span>,{' '}
+                <span className="font-mono text-slate-800">ananya@{platformHandle}.edu</span>, or{' '}
+                <span className="font-mono text-slate-800">charan10@student.buildx.edu</span>).
               </p>
             </div>
             <form onSubmit={handleSignIn} className="space-y-4">
-              {needsPassword && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="signin-password" className="text-xs">
-                    Admin password
-                  </Label>
-                  <Input
-                    id="signin-password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      if (signInError) setSignInError('');
-                    }}
-                    placeholder="Enter your updated admin password"
-                  />
-                  {signInError && (
-                    <p className="text-xs font-medium text-rose-600">{signInError}</p>
-                  )}
-                </div>
-              )}
+              <div className="space-y-1.5">
+                <Label htmlFor="signin-identifier" className="text-xs">
+                  Account email or Student ID
+                </Label>
+                <Input
+                  id="signin-identifier"
+                  type="text"
+                  autoComplete="username"
+                  value={identifier}
+                  onChange={(e) => {
+                    setIdentifier(e.target.value);
+                    if (signInError) setSignInError('');
+                  }}
+                  placeholder={`surya@${platformHandle}.edu`}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="signin-password" className="text-xs">
+                  Password {needsPassword ? '(required)' : '(if configured)'}
+                </Label>
+                <Input
+                  id="signin-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (signInError) setSignInError('');
+                  }}
+                  placeholder={
+                    needsPassword
+                      ? 'Enter your account password'
+                      : 'Enter password if configured'
+                  }
+                />
+                {signInError && (
+                  <p className="text-xs font-medium text-rose-600">{signInError}</p>
+                )}
+              </div>
               <Button type="submit" disabled={signingIn} className="w-full gap-2 text-xs">
                 <LogIn className="h-3.5 w-3.5" />
-                {signingIn ? 'Signing in…' : 'Return to Console'}
+                {signingIn ? 'Signing in…' : 'Sign in to Console'}
               </Button>
             </form>
           </CardContent>

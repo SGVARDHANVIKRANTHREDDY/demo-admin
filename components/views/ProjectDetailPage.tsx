@@ -1,7 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
-import { ArrowLeft, Download, Eye, FileText, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Download,
+  ExternalLink,
+  Eye,
+  FileText,
+  ShieldCheck,
+  Ticket as TicketIcon,
+  Upload,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -18,21 +27,41 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Label, Separator, Textarea } from '@/components/ui/input-primitives';
+import { Input, Label, Separator, Textarea } from '@/components/ui/input-primitives';
 import { useBuildX } from '@/context/BuildXContext';
 import { formatDisplayDate, getProjectVerificationRecords } from '@/lib/analytics';
 import { AvatarMonogram, EmptyState, StatusTag } from '@/components/common/UiPrimitives';
 import { ProjectDecisionEmailModal } from '@/components/modals/ProjectDecisionEmailModal';
-import type { ProjectDocument, ProjectStatus } from '@/types/buildx';
+import type { ProjectDocument, ProjectStatus, TicketRecord } from '@/types/buildx';
 
 export function ProjectDetailPage({ projectId }: { projectId: string }) {
-  const { state, navigate, addProjectComment, showToast } = useBuildX();
+  const { state, navigate, addProjectComment, submitProjectRevision, showToast } = useBuildX();
+  const isStudent = state.currentUser?.role === 'student';
   const [commentText, setCommentText] = useState('');
   const [postingComment, setPostingComment] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<ProjectDocument | null>(null);
   const [decisionStatus, setDecisionStatus] = useState<ProjectStatus | null>(null);
+  const [linkedTicket, setLinkedTicket] = useState<TicketRecord | null>(null);
+  const [revisionOpen, setRevisionOpen] = useState(false);
+  const [revDocName, setRevDocName] = useState('');
+  const [revSummary, setRevSummary] = useState('');
+  const [revNote, setRevNote] = useState('');
+  const [submittingRev, setSubmittingRev] = useState(false);
 
   const project = state.projects.find((p) => p.id === projectId);
+
+  useEffect(() => {
+    if (!project) return;
+    fetch(`/api/tickets?queue=project-reviews&q=${encodeURIComponent(project.code)}`, {
+      cache: 'no-store',
+    })
+      .then((r) => (r.ok ? r.json() : { tickets: [] }))
+      .then((data: { tickets?: TicketRecord[] }) => {
+        const match = (data.tickets ?? []).find((t) => t.projectId === project.id);
+        setLinkedTicket(match ?? null);
+      })
+      .catch(() => undefined);
+  }, [project]);
   const verificationRecord = project
     ? (getProjectVerificationRecords([project])[0] ?? null)
     : null;
@@ -99,34 +128,47 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setDecisionStatus('Under Review')}
-              className="bg-white text-xs"
+              onClick={() => setRevisionOpen(true)}
+              className="gap-1.5 bg-white text-xs"
             >
-              Mark under review
+              <Upload className="h-3.5 w-3.5" />
+              Upload Revision
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDecisionStatus('Revision Required')}
-              className="bg-white text-xs"
-            >
-              Request revision
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => setDecisionStatus('Rejected')}
-              className="text-xs"
-            >
-              Reject
-            </Button>
-            <Button
-              type="button"
-              onClick={() => setDecisionStatus('Approved')}
-              className="text-xs"
-            >
-              Approve
-            </Button>
+            {!isStudent && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDecisionStatus('Under Review')}
+                  className="bg-white text-xs"
+                >
+                  Mark under review
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDecisionStatus('Revision Required')}
+                  className="bg-white text-xs"
+                >
+                  Request revision
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => setDecisionStatus('Rejected')}
+                  className="text-xs"
+                >
+                  Reject
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => setDecisionStatus('Approved')}
+                  className="text-xs"
+                >
+                  Approve
+                </Button>
+              </>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -302,6 +344,48 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             </CardContent>
           </Card>
 
+          <Card className="border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] shadow-none">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <TicketIcon className="h-4 w-4 text-[var(--bx-accent)]" />
+                Linked Project Review Ticket
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              {linkedTicket ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-[var(--bx-accent-soft-text)]">
+                      {linkedTicket.ticketNumber}
+                    </span>
+                    <StatusTag status={linkedTicket.status} />
+                  </div>
+                  <p className="text-slate-600">
+                    Assignee:{' '}
+                    <strong className="text-slate-900">
+                      {linkedTicket.assignedAdminName ?? 'Unassigned'}
+                    </strong>{' '}
+                    · Priority: <strong className="text-slate-900">{linkedTicket.priority}</strong>
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => navigate(`/tickets/${linkedTicket.id}`)}
+                    className="w-full gap-1.5 bg-white text-xs"
+                  >
+                    Open Review Ticket
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </Button>
+                </>
+              ) : (
+                <p className="text-slate-500">
+                  Loading linked Project Review ticket…
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
           <Card className="shadow-none">
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
@@ -409,6 +493,91 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         targetStatus={decisionStatus}
         onClose={() => setDecisionStatus(null)}
       />
+
+      <Dialog open={revisionOpen} onOpenChange={setRevisionOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base">Upload Revised Project Document</DialogTitle>
+            <DialogDescription className="text-xs">
+              Attaches a revised file to {project.code} and updates/reopens the existing linked Project Review ticket without creating duplicate tickets.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSubmittingRev(true);
+              const res = await submitProjectRevision(project.id, {
+                documentName: revDocName,
+                documentSummary: revSummary || revNote,
+                revisionNote: revNote,
+              });
+              setSubmittingRev(false);
+              if (res.ok) {
+                if (res.linkedTicket) setLinkedTicket(res.linkedTicket);
+                setRevDocName('');
+                setRevSummary('');
+                setRevNote('');
+                setRevisionOpen(false);
+              }
+            }}
+            className="space-y-3"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="rev-doc-name" className="text-xs">
+                Revised Document Filename <span className="text-rose-600">*</span>
+              </Label>
+              <Input
+                id="rev-doc-name"
+                value={revDocName}
+                onChange={(e) => setRevDocName(e.target.value)}
+                placeholder="e.g. Revised_Thermal_Report_v2.pdf"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="rev-doc-summary" className="text-xs">
+                Document Summary (optional)
+              </Label>
+              <Input
+                id="rev-doc-summary"
+                value={revSummary}
+                onChange={(e) => setRevSummary(e.target.value)}
+                placeholder="Summary of updated measurements or schematics..."
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="rev-note" className="text-xs">
+                Revision Note <span className="text-rose-600">*</span>
+              </Label>
+              <Textarea
+                id="rev-note"
+                rows={3}
+                value={revNote}
+                onChange={(e) => setRevNote(e.target.value)}
+                placeholder="Describe what was revised in response to reviewer feedback..."
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setRevisionOpen(false)}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={submittingRev || !revDocName.trim() || !revNote.trim()}
+                className="bx-accent-btn text-xs"
+              >
+                {submittingRev ? 'Uploading…' : 'Submit Revision'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

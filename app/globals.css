@@ -107,6 +107,15 @@
   --bx-surface-tint: #fff7f8;
 }
 
+[data-page="tickets"] {
+  --bx-accent: #0369a1;
+  --bx-accent-hover: #075985;
+  --bx-accent-soft: #e0f2fe;
+  --bx-accent-soft-text: #075985;
+  --bx-accent-border: #bae6fd;
+  --bx-surface-tint: #f0f9ff;
+}
+
 [data-page="settings"] {
   --bx-accent: #334155;
   --bx-accent-hover: #1e293b;

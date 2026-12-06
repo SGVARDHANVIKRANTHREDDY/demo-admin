@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   BookOpen,
@@ -13,6 +13,8 @@ import {
   RotateCcw,
   Search,
   Settings,
+  Ticket,
+  UserRoundCheck,
 } from 'lucide-react';
 import {
   Breadcrumb,
@@ -24,6 +26,14 @@ import {
 } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -32,9 +42,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Input, Label } from '@/components/ui/input-primitives';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { useBuildX } from '@/context/BuildXContext';
 import { AvatarMonogram } from '@/components/common/UiPrimitives';
+import type { UserAccount } from '@/types/buildx';
 
 interface Crumb {
   label: string;
@@ -54,13 +73,44 @@ export function TopBar() {
     setActiveRolePreview,
     resetWorkspaceData,
     signOut,
+    resumeSession,
   } = useBuildX();
 
   const [notifOpen, setNotifOpen] = useState(false);
+  const [switchModalOpen, setSwitchModalOpen] = useState(false);
+  const [accounts, setAccounts] = useState<UserAccount[]>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState('');
+  const [switchPassword, setSwitchPassword] = useState('');
+  const [switchError, setSwitchError] = useState('');
+  const [switching, setSwitching] = useState(false);
+
+  useEffect(() => {
+    if (!switchModalOpen) return;
+    fetch('/api/auth/accounts?mode=signin')
+      .then((r) => (r.ok ? r.json() : { accounts: [] }))
+      .then((data: { accounts?: UserAccount[] }) => {
+        if (Array.isArray(data.accounts)) {
+          setAccounts(data.accounts);
+          if (!selectedAccountId && data.accounts.length > 0) {
+            setSelectedAccountId(data.accounts[0].email);
+          }
+        }
+      })
+      .catch(() => undefined);
+  }, [switchModalOpen, selectedAccountId]);
+
+  const currentUser = state.currentUser;
+  const userName = currentUser?.name ?? 'Surya';
+  const userEmail =
+    currentUser?.email ??
+    `surya@${state.settings.general.platformName.toLowerCase()}.edu`;
+  const realRoleName =
+    state.roles.find((r) => r.id === (currentUser?.role ?? 'super_admin'))?.name ??
+    'Super Admin';
 
   const unreadCount = state.notifications.filter((n) => !n.read).length;
   const activeRole =
-    state.roles.find((r) => r.id === state.activeRolePreview)?.name ?? 'Super Admin';
+    state.roles.find((r) => r.id === state.activeRolePreview)?.name ?? realRoleName;
 
   const crumbs: Crumb[] = useMemo(() => {
     const base: Crumb = { label: 'Home', path: '/' };
@@ -81,6 +131,15 @@ export function TopBar() {
     if (route === '/reports') return [base, { label: 'Reports & Analytics' }];
     if (route === '/logs') return [base, { label: 'Audit Logs' }];
     if (route === '/email') return [base, { label: 'Email Management' }];
+    if (route === '/tickets') return [base, { label: 'Ticket Management' }];
+    if (route.startsWith('/tickets/')) {
+      const id = route.slice('/tickets/'.length);
+      return [
+        base,
+        { label: 'Ticket Management', path: '/tickets' },
+        { label: id },
+      ];
+    }
     if (route === '/settings') return [base, { label: 'Platform Settings' }];
     return [base, { label: 'Page not found' }];
   }, [route, state.projects]);
@@ -219,67 +278,93 @@ export function TopBar() {
                 />
               }
             >
-              <AvatarMonogram name="Surya" tone="accent" size="sm" />
+              <AvatarMonogram name={userName} tone="accent" size="sm" />
               <span className="hidden min-w-0 sm:block">
                 <span className="block max-w-[110px] truncate text-xs font-semibold text-slate-900">
-                  Surya
+                  {userName}
                 </span>
                 <span className="block max-w-[130px] truncate text-[11px] text-slate-500">
-                  {activeRole}
+                  {realRoleName}
                 </span>
               </span>
               <ChevronDown className="hidden h-4 w-4 text-slate-400 sm:block" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64 rounded-xl p-2 shadow-lg">
               <div className="flex items-center gap-3 px-2 py-2.5">
-                <AvatarMonogram name="Surya" tone="accent" size="md" />
+                <AvatarMonogram name={userName} tone="accent" size="md" />
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900">Surya</p>
+                  <p className="text-sm font-semibold text-slate-900">{userName}</p>
                   <p className="truncate text-xs text-slate-500">
-                    surya@{state.settings.general.platformName.toLowerCase()}.edu
+                    {userEmail}
+                  </p>
+                  <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--bx-accent-soft-text)]">
+                    Authenticated: {realRoleName}
+                    {currentUser?.departmentCode ? ` · ${currentUser.departmentCode}` : ''}
                   </p>
                 </div>
               </div>
               <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuLabel className="text-[11px] font-medium text-slate-500">
-                  Preview role context
-                </DropdownMenuLabel>
-                {state.roles.map((r) => (
-                  <DropdownMenuItem
-                    key={r.id}
-                    onClick={() => setActiveRolePreview(r.id)}
-                    className={`justify-between rounded-lg text-xs ${
-                      state.activeRolePreview === r.id
-                        ? 'bg-[var(--bx-accent-soft)] font-semibold text-[var(--bx-accent-soft-text)]'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    <span>{r.name}</span>
-                    {state.activeRolePreview === r.id && (
-                      <Check className="h-4 w-4 text-[var(--bx-accent)]" />
-                    )}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuGroup>
+              <DropdownMenuItem
+                onClick={() => setSwitchModalOpen(true)}
+                className="rounded-lg text-xs font-medium text-[var(--bx-accent-soft-text)]"
+              >
+                <UserRoundCheck className="mr-2 h-4 w-4" />
+                Switch Authenticated Account…
+              </DropdownMenuItem>
+              {currentUser?.role === 'super_admin' && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="text-[11px] font-medium text-slate-500">
+                      UI preview label (non-auth)
+                    </DropdownMenuLabel>
+                    {state.roles.map((r) => (
+                      <DropdownMenuItem
+                        key={r.id}
+                        onClick={() => setActiveRolePreview(r.id)}
+                        className={`justify-between rounded-lg text-xs ${
+                          state.activeRolePreview === r.id
+                            ? 'bg-[var(--bx-accent-soft)] font-semibold text-[var(--bx-accent-soft-text)]'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        <span>{r.name}</span>
+                        {state.activeRolePreview === r.id && (
+                          <Check className="h-4 w-4 text-[var(--bx-accent)]" />
+                        )}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </>
+              )}
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => navigate('/email')} className="rounded-lg text-xs">
-                <Mail className="mr-2 h-4 w-4 text-slate-400" />
-                Email Management
+              <DropdownMenuItem onClick={() => navigate('/tickets')} className="rounded-lg text-xs">
+                <Ticket className="mr-2 h-4 w-4 text-slate-400" />
+                Ticket Management
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigate('/settings')} className="rounded-lg text-xs">
-                <Settings className="mr-2 h-4 w-4 text-slate-400" />
-                Platform Settings
-              </DropdownMenuItem>
+              {currentUser?.role !== 'student' && (
+                <>
+                  <DropdownMenuItem onClick={() => navigate('/email')} className="rounded-lg text-xs">
+                    <Mail className="mr-2 h-4 w-4 text-slate-400" />
+                    Email Management
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('/settings')} className="rounded-lg text-xs">
+                    <Settings className="mr-2 h-4 w-4 text-slate-400" />
+                    Platform Settings
+                  </DropdownMenuItem>
+                </>
+              )}
               <DropdownMenuItem onClick={() => setDocsModalOpen(true)} className="rounded-lg text-xs">
                 <BookOpen className="mr-2 h-4 w-4 text-slate-400" />
                 Admin Guide
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onClick={resetWorkspaceData} className="rounded-lg text-xs">
-                <RotateCcw className="mr-2 h-4 w-4" />
-                Reset Workspace Data
-              </DropdownMenuItem>
+              {currentUser?.role === 'super_admin' && (
+                <DropdownMenuItem variant="destructive" onClick={resetWorkspaceData} className="rounded-lg text-xs">
+                  <RotateCcw className="mr-2 h-4 w-4" />
+                  Reset Workspace Data
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem variant="destructive" onClick={signOut} className="rounded-lg text-xs">
                 <LogOut className="mr-2 h-4 w-4" />
                 Sign out
@@ -322,9 +407,110 @@ export function TopBar() {
           </BreadcrumbList>
         </Breadcrumb>
         <span className="ml-auto hidden text-xs text-slate-500 md:block">
-          Role: <span className="font-medium text-slate-700">{activeRole}</span>
+          Signed in: <span className="font-semibold text-slate-800">{userName}</span> ({realRoleName}
+          {activeRole !== realRoleName ? ` · Preview: ${activeRole}` : ''})
         </span>
       </div>
+
+      <Dialog open={switchModalOpen} onOpenChange={setSwitchModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <UserRoundCheck className="h-4 w-4 text-[var(--bx-accent)]" />
+              Switch Authenticated Account
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Issues a real server-signed HttpOnly session cookie for the selected user account. Server permissions strictly follow this authenticated identity.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSwitchError('');
+              setSwitching(true);
+              const res = await resumeSession(
+                switchPassword || undefined,
+                selectedAccountId || undefined,
+              );
+              setSwitching(false);
+              if (!res.ok) {
+                setSwitchError(res.error ?? 'Unable to switch account.');
+              } else {
+                setSwitchPassword('');
+                setSwitchModalOpen(false);
+                if (selectedAccountId.includes('@student.')) {
+                  navigate('/tickets');
+                }
+              }
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="switch-account-select" className="text-xs">
+                Select account
+              </Label>
+              <Select
+                value={selectedAccountId}
+                onValueChange={(v) => {
+                  if (v) {
+                    setSelectedAccountId(v);
+                    setSwitchError('');
+                  }
+                }}
+              >
+                <SelectTrigger id="switch-account-select" className="w-full text-xs">
+                  <SelectValue>
+                    {(() => {
+                      const found = accounts.find((a) => a.email === selectedAccountId);
+                      return found
+                        ? `${found.name} (${found.role.replace('_', ' ')})`
+                        : selectedAccountId || 'Choose account…';
+                    })()}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {accounts.map((acc) => (
+                    <SelectItem key={acc.id} value={acc.email}>
+                      {acc.name} · {acc.role.replace('_', ' ')} ({acc.email})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="switch-account-password" className="text-xs">
+                Password (if configured for this account)
+              </Label>
+              <Input
+                id="switch-account-password"
+                type="password"
+                value={switchPassword}
+                onChange={(e) => {
+                  setSwitchPassword(e.target.value);
+                  if (switchError) setSwitchError('');
+                }}
+                placeholder="Leave blank if no custom password set"
+              />
+              {switchError && (
+                <p className="text-xs font-medium text-rose-600">{switchError}</p>
+              )}
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSwitchModalOpen(false)}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={switching || !selectedAccountId} className="text-xs">
+                {switching ? 'Signing in…' : 'Sign in as account'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </header>
   );
 }

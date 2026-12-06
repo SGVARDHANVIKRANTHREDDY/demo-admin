@@ -5,6 +5,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Check,
   MoreHorizontal,
+  Plus,
   Search,
   ShieldCheck,
   X,
@@ -12,12 +13,20 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input-primitives';
+import { Input, Label, Textarea } from '@/components/ui/input-primitives';
 import {
   Select,
   SelectContent,
@@ -71,7 +80,19 @@ const VERIFIED_TABS: ('All' | Exclude<ProjectStatus, 'Pending'>)[] = [
 ];
 
 export function ProjectsPage() {
-  const { state, navigate } = useBuildX();
+  const { state, navigate, createProjectSubmission } = useBuildX();
+  const isStudent = state.currentUser?.role === 'student';
+
+  const [submitModalOpen, setSubmitModalOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newCategory, setNewCategory] = useState('IoT');
+  const [newDept, setNewDept] = useState(
+    state.currentUser?.departmentCode || state.departments[0]?.code || 'EEE',
+  );
+  const [newSupervisor, setNewSupervisor] = useState('');
+  const [newAbstract, setNewAbstract] = useState('');
+  const [newDocName, setNewDocName] = useState('');
+  const [submittingProject, setSubmittingProject] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'All' | ProjectStatus>('All');
   const [query, setQuery] = useState('');
@@ -181,13 +202,24 @@ export function ProjectsPage() {
               </p>
             </div>
 
-            <a
-              href="#project-verified"
-              className="bx-accent-outline-btn inline-flex w-fit items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors"
-            >
-              <ShieldCheck className="h-4 w-4 text-[var(--bx-accent)]" />
-              Project Verified ({allVerificationRecords.length})
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setSubmitModalOpen(true)}
+                className="bx-accent-btn gap-1.5 text-xs"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Submit Project
+              </Button>
+              <a
+                href="#project-verified"
+                className="bx-accent-outline-btn inline-flex w-fit items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors"
+              >
+                <ShieldCheck className="h-4 w-4 text-[var(--bx-accent)]" />
+                Project Verified ({allVerificationRecords.length})
+              </a>
+            </div>
           </CardContent>
         </Card>
 
@@ -373,7 +405,7 @@ export function ProjectsPage() {
 
                       <TableCell className="px-4 py-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
-                          {canQuickDecide && (
+                          {canQuickDecide && !isStudent && (
                             <>
                               <Button
                                 type="button"
@@ -673,6 +705,136 @@ export function ProjectsPage() {
         targetStatus={decisionState?.status ?? null}
         onClose={() => setDecisionState(null)}
       />
+
+      <Dialog open={submitModalOpen} onOpenChange={setSubmitModalOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-base">Submit New Project</DialogTitle>
+            <DialogDescription className="text-xs">
+              Creates a new project submission and automatically generates one linked Project Review ticket (BX-TKT).
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSubmittingProject(true);
+              const res = await createProjectSubmission({
+                title: newTitle,
+                category: newCategory,
+                departmentCode: newDept,
+                supervisor: newSupervisor || undefined,
+                abstract: newAbstract,
+                documentName: newDocName || undefined,
+              });
+              setSubmittingProject(false);
+              if (res.ok) {
+                setNewTitle('');
+                setNewAbstract('');
+                setNewDocName('');
+                setSubmitModalOpen(false);
+              }
+            }}
+            className="space-y-3"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="proj-title" className="text-xs">
+                Project Title <span className="text-rose-600">*</span>
+              </Label>
+              <Input
+                id="proj-title"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="e.g. Smart Campus Energy Monitoring"
+                required
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="proj-dept" className="text-xs">
+                  Department
+                </Label>
+                <Select value={newDept} onValueChange={(v) => v && setNewDept(v)}>
+                  <SelectTrigger id="proj-dept" className="w-full text-xs">
+                    <SelectValue>{newDept}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {state.departments.map((d) => (
+                      <SelectItem key={d.id} value={d.code}>
+                        {d.code} — {d.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="proj-cat" className="text-xs">
+                  Category
+                </Label>
+                <Input
+                  id="proj-cat"
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                  placeholder="IoT / Machine Learning / Robotics"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="proj-sup" className="text-xs">
+                  Supervisor (optional)
+                </Label>
+                <Input
+                  id="proj-sup"
+                  value={newSupervisor}
+                  onChange={(e) => setNewSupervisor(e.target.value)}
+                  placeholder="Defaults to Department HOD"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="proj-doc" className="text-xs">
+                  Document Filename
+                </Label>
+                <Input
+                  id="proj-doc"
+                  value={newDocName}
+                  onChange={(e) => setNewDocName(e.target.value)}
+                  placeholder="Project_Specification.pdf"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="proj-abs" className="text-xs">
+                Project Abstract <span className="text-rose-600">*</span>
+              </Label>
+              <Textarea
+                id="proj-abs"
+                rows={3}
+                value={newAbstract}
+                onChange={(e) => setNewAbstract(e.target.value)}
+                placeholder="Describe engineering scope, methodology, and deliverables..."
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSubmitModalOpen(false)}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={submittingProject || !newTitle.trim() || !newAbstract.trim()}
+                className="bx-accent-btn text-xs"
+              >
+                {submittingProject ? 'Submitting…' : 'Submit Project'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

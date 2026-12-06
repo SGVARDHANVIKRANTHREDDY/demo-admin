@@ -24,8 +24,11 @@ import type {
   PlatformSettings,
   Principal,
   ProjectStatus,
+  ProjectSubmission,
   RoleId,
   Student,
+  TicketRecord,
+  UserAccount,
 } from '@/types/buildx';
 
 export type PagePaletteKey =
@@ -37,6 +40,7 @@ export type PagePaletteKey =
   | 'reports'
   | 'logs'
   | 'email'
+  | 'tickets'
   | 'settings';
 
 export function getPageKeyFromRoute(route: string): PagePaletteKey {
@@ -47,6 +51,7 @@ export function getPageKeyFromRoute(route: string): PagePaletteKey {
   if (route === '/reports') return 'reports';
   if (route === '/logs') return 'logs';
   if (route === '/email') return 'email';
+  if (route === '/tickets' || route.startsWith('/tickets/')) return 'tickets';
   if (route === '/settings') return 'settings';
   return 'dashboard';
 }
@@ -69,6 +74,9 @@ interface ApiStateResponse {
   message?: string | MailMessage;
   draft?: MailMessage;
   template?: EmailTemplate;
+  user?: UserAccount;
+  project?: ProjectSubmission;
+  linkedTicket?: TicketRecord;
 }
 
 interface BuildXContextValue {
@@ -106,6 +114,23 @@ interface BuildXContextValue {
   // Project operations
   updateProjectStatus: (id: string, status: ProjectStatus, note?: string) => Promise<boolean>;
   addProjectComment: (projectId: string, text: string) => Promise<boolean>;
+  createProjectSubmission: (input: {
+    title: string;
+    category: string;
+    departmentCode: string;
+    supervisor?: string;
+    abstract: string;
+    documentName?: string;
+    documentSummary?: string;
+  }) => Promise<{ ok: boolean; project?: ProjectSubmission; linkedTicket?: TicketRecord }>;
+  submitProjectRevision: (
+    projectId: string,
+    input: {
+      documentName: string;
+      documentSummary: string;
+      revisionNote: string;
+    },
+  ) => Promise<{ ok: boolean; linkedTicket?: TicketRecord }>;
   // Settings & Email
   updateSettings: <K extends keyof PlatformSettings>(
     section: K,
@@ -177,7 +202,10 @@ interface BuildXContextValue {
   resetWorkspaceData: () => Promise<void>;
   isSignedOut: boolean;
   signOut: () => Promise<void>;
-  resumeSession: (password?: string) => Promise<{ ok: boolean; error?: string }>;
+  resumeSession: (
+    password?: string,
+    identifier?: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
   changePassword: (newPassword: string, confirmPassword: string) => Promise<boolean>;
 }
 
@@ -242,11 +270,14 @@ export function BuildXProvider({
       '/reports': `Reports & Analytics · ${state.settings.general.platformName} Admin`,
       '/logs': `Audit Logs · ${state.settings.general.platformName} Admin`,
       '/email': `Email Management · ${state.settings.general.platformName} Admin`,
+      '/tickets': `Ticket Management · ${state.settings.general.platformName} Admin`,
       '/settings': `Platform Settings · ${state.settings.general.platformName} Admin`,
     };
     document.title = route.startsWith('/projects/')
       ? `Project Review · ${state.settings.general.platformName} Admin`
-      : routeTitles[route] ?? `${state.settings.general.platformName} Admin Console`;
+      : route.startsWith('/tickets/')
+        ? `Ticket Detail · ${state.settings.general.platformName} Admin`
+        : routeTitles[route] ?? `${state.settings.general.platformName} Admin Console`;
   }, [route, state.settings.general.platformName]);
 
   useEffect(() => {
@@ -506,6 +537,60 @@ export function BuildXProvider({
       if (!data) return false;
       showToast('Review comment posted.');
       return true;
+    },
+    [mutateApi, showToast],
+  );
+
+  const createProjectSubmission = useCallback(
+    async (input: {
+      title: string;
+      category: string;
+      departmentCode: string;
+      supervisor?: string;
+      abstract: string;
+      documentName?: string;
+      documentSummary?: string;
+    }) => {
+      const data = await mutateApi('/api/projects', 'POST', input);
+      if (!data) return { ok: false };
+      showToast(
+        data.linkedTicket
+          ? `Project submitted and linked ticket ${data.linkedTicket.ticketNumber} created.`
+          : 'Project submitted.',
+      );
+      return {
+        ok: true,
+        project: data.project,
+        linkedTicket: data.linkedTicket,
+      };
+    },
+    [mutateApi, showToast],
+  );
+
+  const submitProjectRevision = useCallback(
+    async (
+      projectId: string,
+      input: {
+        documentName: string;
+        documentSummary: string;
+        revisionNote: string;
+      },
+    ) => {
+      const data = await mutateApi(
+        `/api/projects/${encodeURIComponent(projectId)}/revise`,
+        'POST',
+        input,
+      );
+      if (!data) return { ok: false };
+      showToast(
+        data.linkedTicket
+          ? `Revision uploaded and linked ticket ${data.linkedTicket.ticketNumber} updated.`
+          : 'Revision uploaded.',
+      );
+      return {
+        ok: true,
+        linkedTicket: data.linkedTicket,
+      };
     },
     [mutateApi, showToast],
   );
@@ -772,12 +857,15 @@ export function BuildXProvider({
   }, [mutateApi, showToast]);
 
   const resumeSession = useCallback(
-    async (password?: string): Promise<{ ok: boolean; error?: string }> => {
+    async (
+      password?: string,
+      identifier?: string,
+    ): Promise<{ ok: boolean; error?: string }> => {
       try {
         const res = await fetch('/api/auth/signin', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password }),
+          body: JSON.stringify({ password, identifier }),
         });
         const data = (await res.json()) as ApiStateResponse;
         if (!res.ok) {
@@ -789,7 +877,8 @@ export function BuildXProvider({
           setState(data.state);
         }
         setIsSignedOut(false);
-        showToast('Welcome back, Surya.');
+        const signedInName = data.user?.name ?? data.state?.currentUser?.name ?? 'User';
+        showToast(`Signed in as ${signedInName}.`);
         return { ok: true };
       } catch {
         const err = 'Unable to sign in right now.';
@@ -845,6 +934,8 @@ export function BuildXProvider({
       deletePrincipal,
       updateProjectStatus,
       addProjectComment,
+      createProjectSubmission,
+      submitProjectRevision,
       updateSettings,
       sendBulkEmail,
       createEmailTemplate,
@@ -890,6 +981,8 @@ export function BuildXProvider({
       deletePrincipal,
       updateProjectStatus,
       addProjectComment,
+      createProjectSubmission,
+      submitProjectRevision,
       updateSettings,
       sendBulkEmail,
       createEmailTemplate,
