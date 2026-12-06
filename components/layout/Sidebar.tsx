@@ -1,6 +1,7 @@
 'use client';
 
 import React, { Suspense, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -15,6 +16,7 @@ import {
   Mail,
   ScrollText,
   Settings,
+  Sparkles,
   Ticket,
   UserCheck,
 } from 'lucide-react';
@@ -83,6 +85,11 @@ function SidebarInner() {
     : 0;
   const isStudent = state.currentUser?.role === 'student';
 
+  const brandDisplayName =
+    state.settings.general.platformName === 'BuildX'
+      ? 'Build-X'
+      : state.settings.general.platformName;
+
   const mainMenu: NavItem[] = isStudent
     ? [
         {
@@ -144,8 +151,8 @@ function SidebarInner() {
         <div
           className={`group flex items-center justify-between gap-1 rounded-xl pr-1.5 transition-colors duration-150 ${
             active
-              ? 'bg-white/12 text-white ring-1 ring-white/15'
-              : 'text-slate-400 hover:bg-white/5 hover:text-white'
+              ? 'bg-[#e6f0ff] text-[#1d4ed8] ring-1 ring-blue-200/70'
+              : 'text-slate-600 hover:bg-blue-50/70 hover:text-slate-900'
           }`}
         >
           <Link
@@ -156,32 +163,25 @@ function SidebarInner() {
               setMobileNavOpen(false);
             }}
             aria-current={active ? 'page' : undefined}
-            className="flex min-w-0 flex-1 items-center justify-between gap-2.5 py-2.5 pl-3 text-[13px] whitespace-nowrap"
+            className="flex min-w-0 flex-1 items-center justify-between gap-2 py-2.5 pl-3 text-[13px] whitespace-nowrap"
           >
-            <span className="flex min-w-0 items-center gap-3">
-              <span
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors"
-                style={
-                  active
-                    ? { backgroundColor: 'var(--bx-accent)', color: '#ffffff' }
-                    : undefined
-                }
-              >
-                <Icon
-                  className={`h-4 w-4 shrink-0 ${
-                    active ? 'text-white' : 'text-slate-400 group-hover:text-slate-200'
-                  }`}
-                />
+            <span className="flex min-w-0 items-center gap-2.5">
+              <Icon
+                className={`h-4 w-4 shrink-0 ${
+                  active ? 'text-[#1a73e8]' : 'text-slate-500 group-hover:text-slate-700'
+                }`}
+              />
+              <span className={`truncate ${active ? 'font-semibold' : 'font-medium'}`}>
+                {item.label}
               </span>
-              <span className="truncate font-medium">{item.label}</span>
             </span>
 
             {typeof item.badge === 'number' && item.badge > 0 && (
               <span
                 className={`flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold tabular-nums ${
                   active
-                    ? 'bg-white text-slate-900'
-                    : 'bg-white/10 text-slate-200'
+                    ? 'bg-[#1a73e8] text-white'
+                    : 'bg-slate-200/80 text-slate-700'
                 }`}
               >
                 {item.badge}
@@ -206,8 +206,8 @@ function SidebarInner() {
             }
             className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
               active
-                ? 'text-slate-200 hover:bg-white/10 hover:text-white'
-                : 'text-slate-400 hover:bg-white/10 hover:text-white'
+                ? 'text-[#1d4ed8] hover:bg-blue-200/50'
+                : 'text-slate-500 hover:bg-blue-100/60 hover:text-slate-800'
             }`}
           >
             {isTicketMenuExpanded ? (
@@ -222,7 +222,7 @@ function SidebarInner() {
           <ul
             id="ticket-management-submenu"
             aria-label="Ticket Management sections"
-            className="mt-1 ml-5 space-y-0.5 border-l border-white/10 pl-3"
+            className="mt-1 ml-5 space-y-0.5 border-l border-blue-200/80 pl-3"
           >
             {TICKET_SUBMENU_ITEMS.map((sub) => {
               const subActive = activeTicketQueue === sub.queue;
@@ -235,13 +235,13 @@ function SidebarInner() {
                     aria-current={subActive ? 'page' : undefined}
                     className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[12px] transition-colors duration-150 whitespace-nowrap ${
                       subActive
-                        ? 'bg-white/10 font-semibold text-white'
-                        : 'font-medium text-slate-400 hover:bg-white/5 hover:text-slate-200'
+                        ? 'bg-[#e6f0ff] font-semibold text-[#1d4ed8]'
+                        : 'font-medium text-slate-600 hover:bg-blue-50/70 hover:text-slate-900'
                     }`}
                   >
                     <span
                       className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors ${
-                        subActive ? 'bg-[var(--bx-accent)]' : 'bg-slate-600'
+                        subActive ? 'bg-[#1a73e8]' : 'bg-slate-300'
                       }`}
                       aria-hidden="true"
                     />
@@ -273,33 +273,26 @@ function SidebarInner() {
           aria-current={active ? 'page' : undefined}
           className={`group flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-[13px] transition-colors duration-150 whitespace-nowrap ${
             active
-              ? 'bg-white/12 text-white ring-1 ring-white/15'
-              : 'text-slate-400 hover:bg-white/5 hover:text-white'
+              ? 'bg-[#e6f0ff] text-[#1d4ed8] ring-1 ring-blue-200/70'
+              : 'text-slate-600 hover:bg-blue-50/70 hover:text-slate-900'
           }`}
         >
-          <span className="flex min-w-0 items-center gap-3">
-            <span
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors"
-              style={
-                active
-                  ? { backgroundColor: 'var(--bx-accent)', color: '#ffffff' }
-                  : undefined
-              }
-            >
-              <Icon
-                className={`h-4 w-4 shrink-0 ${
-                  active ? 'text-white' : 'text-slate-400 group-hover:text-slate-200'
-                }`}
-              />
+          <span className="flex min-w-0 items-center gap-2.5">
+            <Icon
+              className={`h-4 w-4 shrink-0 ${
+                active ? 'text-[#1a73e8]' : 'text-slate-500 group-hover:text-slate-700'
+              }`}
+            />
+            <span className={`truncate ${active ? 'font-semibold' : 'font-medium'}`}>
+              {item.label}
             </span>
-            <span className="truncate font-medium">{item.label}</span>
           </span>
           {typeof item.badge === 'number' && item.badge > 0 && (
             <span
               className={`flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold tabular-nums ${
                 active
-                  ? 'bg-white text-slate-900'
-                  : 'bg-white/10 text-slate-200'
+                  ? 'bg-[#1a73e8] text-white'
+                  : 'bg-slate-200/80 text-slate-700'
               }`}
             >
               {item.badge}
@@ -311,28 +304,26 @@ function SidebarInner() {
   };
 
   const sidebarContent = (
-    <div className="flex h-full min-h-0 w-64 flex-col bg-[#0f172a] text-white">
+    <div className="flex h-full min-h-0 w-64 flex-col bg-[#f7faff] text-slate-900">
       {/* Brand */}
-      <div className="flex h-[72px] shrink-0 items-center gap-3 border-b border-white/10 px-5">
+      <div className="flex h-[70px] shrink-0 items-center gap-3 border-b border-slate-200/80 bg-white/80 px-5">
         <Link
           href="/"
           prefetch={false}
           onClick={() => setMobileNavOpen(false)}
-          aria-label={`${state.settings.general.platformName} Admin Console`}
-          className="flex min-w-0 items-center gap-3"
+          aria-label={`${brandDisplayName} Console`}
+          className="flex min-w-0 items-center gap-2.5"
         >
-          <span
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm font-bold text-white transition-colors"
-            style={{ backgroundColor: 'var(--bx-accent)' }}
-          >
-            BX
-          </span>
+          <Image
+            src="/assets/brand_buildx_x_mark.png"
+            alt={brandDisplayName}
+            width={32}
+            height={32}
+            className="h-8 w-8 shrink-0 object-contain"
+          />
           <span className="min-w-0">
-            <span className="block truncate font-display text-[15px] font-bold tracking-tight text-white">
-              {state.settings.general.platformName}
-            </span>
-            <span className="block text-[11px] font-medium text-slate-400">
-              Admin Console
+            <span className="block truncate font-display text-[17px] font-extrabold tracking-tight text-slate-900">
+              {brandDisplayName}
             </span>
           </span>
         </Link>
@@ -341,17 +332,19 @@ function SidebarInner() {
       {/* Navigation */}
       <nav
         aria-label="Main navigation"
-        className="bx-no-scrollbar flex-1 min-h-0 space-y-6 overflow-y-auto px-3.5 py-6"
+        className="bx-no-scrollbar flex-1 min-h-0 space-y-5 overflow-y-auto px-3.5 py-5"
       >
         <div>
-          <p className="mb-2.5 px-3 text-[11px] font-medium text-slate-400">
+          <p className="mb-2 flex items-center gap-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <Sparkles className="h-3.5 w-3.5 text-[#1a73e8]" />
             Workspace
           </p>
           <ul className="space-y-1">{mainMenu.map(renderNavLink)}</ul>
         </div>
         {systemMenu.length > 0 && (
           <div>
-            <p className="mb-2.5 px-3 text-[11px] font-medium text-slate-400">
+            <p className="mb-2 flex items-center gap-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <Settings className="h-3.5 w-3.5 text-[#1a73e8]" />
               Administration
             </p>
             <ul className="space-y-1">{systemMenu.map(renderNavLink)}</ul>
@@ -359,42 +352,36 @@ function SidebarInner() {
         )}
       </nav>
 
-      {/* Help Section */}
-      <div className="shrink-0 border-t border-white/10 p-4">
-        <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5">
-          <div className="flex items-center gap-2">
-            <HelpCircle className="h-4 w-4 text-slate-300" />
-            <span className="text-xs font-semibold text-white">
-              Need help?
-            </span>
-          </div>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-            Browse the administrator guide for {state.settings.general.platformName}.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileNavOpen(false);
-              setDocsModalOpen(true);
-            }}
-            className="mt-2.5 text-xs font-semibold text-white/90 underline-offset-2 transition-colors hover:text-white hover:underline cursor-pointer"
-          >
-            Open documentation →
-          </button>
-        </div>
+      {/* Support Footer */}
+      <div className="shrink-0 border-t border-slate-200/80 bg-white/60 p-3.5">
+        <p className="mb-1.5 flex items-center gap-2 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <HelpCircle className="h-3.5 w-3.5 text-[#1a73e8]" />
+          Support
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setMobileNavOpen(false);
+            setDocsModalOpen(true);
+          }}
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-600 transition-colors hover:bg-blue-50/70 hover:text-slate-900 cursor-pointer"
+        >
+          <HelpCircle className="h-4 w-4 shrink-0 text-slate-500" />
+          <span className="truncate">Help &amp; Documentation</span>
+        </button>
       </div>
     </div>
   );
 
   return (
     <>
-      <aside className="hidden shrink-0 border-r border-slate-800 lg:sticky lg:top-0 lg:block lg:h-screen lg:w-64">
+      <aside className="hidden shrink-0 border-r border-slate-200/80 lg:sticky lg:top-0 lg:block lg:h-screen lg:w-64">
         {sidebarContent}
       </aside>
       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <SheetContent
           side="left"
-          className="w-64 border-slate-800 bg-[#0f172a] p-0 sm:max-w-64"
+          className="w-64 border-slate-200 bg-[#f7faff] p-0 sm:max-w-64"
           showCloseButton
         >
           <SheetTitle className="sr-only">Navigation menu</SheetTitle>
@@ -407,7 +394,7 @@ function SidebarInner() {
 
 export function Sidebar() {
   return (
-    <Suspense fallback={<aside className="hidden w-64 shrink-0 border-r border-slate-800 bg-[#0f172a] lg:block" />}>
+    <Suspense fallback={<aside className="hidden w-64 shrink-0 border-r border-slate-200/80 bg-[#f7faff] lg:block" />}>
       <SidebarInner />
     </Suspense>
   );

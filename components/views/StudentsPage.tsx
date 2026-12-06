@@ -1,20 +1,21 @@
-
 'use client';
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Download,
   MoreHorizontal,
   Plus,
+  RotateCcw,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
   UserCheck,
   UserX,
   Users,
-  ShieldAlert,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/controls';
 import {
   Dialog,
@@ -54,6 +55,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBuildX } from '@/context/BuildXContext';
 import {
   countStudentStatuses,
@@ -64,12 +66,24 @@ import {
 import {
   AvatarMonogram,
   EmptyState,
+  PageHeroBanner,
   Pagination,
   StatusTag,
+  SummaryStatCard,
 } from '@/components/common/UiPrimitives';
-import type { AccountStatus, Student } from '@/types/buildx';
+import type { AccountStatus, Student, UserAccount } from '@/types/buildx';
 
 const PAGE_SIZE = 10;
+
+type AccountsTab = 'students' | 'admins' | 'restricted';
+
+const ROLE_LABEL: Record<string, string> = {
+  super_admin: 'Super Admin',
+  admin: 'Platform Admin',
+  principal: 'Principal',
+  hod: 'Department HOD',
+  student: 'Student',
+};
 
 export function StudentsPage() {
   const {
@@ -84,6 +98,7 @@ export function StudentsPage() {
     setPendingCreateModal,
   } = useBuildX();
 
+  const [activeTab, setActiveTab] = useState<AccountsTab>('students');
   const [query, setQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState('all');
   const [yearFilter, setYearFilter] = useState('all');
@@ -95,6 +110,9 @@ export function StudentsPage() {
   const [drawerStudent, setDrawerStudent] = useState<Student | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const [staffAccounts, setStaffAccounts] = useState<UserAccount[]>([]);
+  const [loadingStaff, setLoadingStaff] = useState(false);
+
   const [formState, setFormState] = useState({
     name: '',
     email: '',
@@ -104,51 +122,81 @@ export function StudentsPage() {
     status: 'Active' as AccountStatus,
     phone: '',
   });
-
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (activeTab !== 'admins' || staffAccounts.length > 0) return;
+    let active = true;
+    setLoadingStaff(true);
+    fetch('/api/auth/accounts?mode=signin', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { accounts: [] }))
+      .then((data: { accounts?: UserAccount[] }) => {
+        if (!active) return;
+        const staff = (data.accounts ?? []).filter((a) => a.role !== 'student');
+        setStaffAccounts(staff);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setLoadingStaff(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTab, staffAccounts.length]);
 
   const statusCounts = useMemo(
     () => countStudentStatuses(state.students),
     [state.students],
   );
 
+  const baseStudents = useMemo(() => {
+    if (activeTab === 'restricted') {
+      return state.students.filter((s) => s.status !== 'Active');
+    }
+    return state.students;
+  }, [state.students, activeTab]);
+
   const filtered = useMemo(
-    () => filterStudents(state.students, query, deptFilter, yearFilter, statusFilter),
-    [state.students, query, deptFilter, yearFilter, statusFilter],
+    () => filterStudents(baseStudents, query, deptFilter, yearFilter, statusFilter),
+    [baseStudents, query, deptFilter, yearFilter, statusFilter],
   );
+
+  const filteredStaff = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return staffAccounts.filter((acc) => {
+      if (deptFilter !== 'all' && acc.departmentCode !== deptFilter) return false;
+      if (!q) return true;
+      return (
+        acc.name.toLowerCase().includes(q) ||
+        acc.email.toLowerCase().includes(q) ||
+        acc.role.toLowerCase().includes(q)
+      );
+    });
+  }, [staffAccounts, query, deptFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
-  const paginated = filtered.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE,
-  );
+  const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const allOnPageSelected =
-    paginated.length > 0 &&
-    paginated.every((s) => selectedIds.includes(s.id));
+    paginated.length > 0 && paginated.every((s) => selectedIds.includes(s.id));
 
   const toggleSelectAllPage = () => {
     if (allOnPageSelected) {
       const pageSet = new Set(paginated.map((s) => s.id));
       setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
     } else {
-      setSelectedIds((prev) =>
-        Array.from(new Set([...prev, ...paginated.map((s) => s.id)])),
-      );
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...paginated.map((s) => s.id)])));
     }
   };
 
   const toggleRow = (id: string) => {
     setSelectedIds((prev) =>
-      prev.includes(id)
-        ? prev.filter((item) => item !== id)
-        : [...prev, id],
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   };
 
-  const effectiveAddModalOpen =
-    addModalOpen || pendingCreateModal === 'student';
+  const effectiveAddModalOpen = addModalOpen || pendingCreateModal === 'student';
 
   const closeAddModal = () => {
     setAddModalOpen(false);
@@ -189,7 +237,6 @@ export function StudentsPage() {
 
   const handleSaveStudent = async (e: React.FormEvent) => {
     e.preventDefault();
-
     const validation = validateStudentInput(formState);
     if (!validation.valid) {
       setFormErrors(validation.errors);
@@ -220,15 +267,11 @@ export function StudentsPage() {
         phone: formState.phone.trim() || undefined,
         gpa: '8.5',
       });
-
       if (ok) setPage(1);
     }
 
     setSaving(false);
-
-    if (ok) {
-      closeAddModal();
-    }
+    if (ok) closeAddModal();
   };
 
   const handleExportCsv = () => {
@@ -238,155 +281,170 @@ export function StudentsPage() {
       year: yearFilter,
       status: statusFilter,
     });
-
     const a = document.createElement('a');
     a.href = `/api/students/export?${params.toString()}`;
     a.download = 'buildx-students.csv';
     document.body.appendChild(a);
     a.click();
     a.remove();
-
     showToast(`Exported ${filtered.length} student records to CSV.`);
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Page Header - Indigo Theme */}
-      <Card className="bx-page-banner overflow-hidden border shadow-none">
-        <CardContent className="flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-              Students &amp; Accounts
-            </h1>
-            <p className="mt-1 text-sm text-slate-600">
-              Manage student portal enrollment, account access, and status controls.
-            </p>
-          </div>
+  const resetFilters = () => {
+    setQuery('');
+    setDeptFilter('all');
+    setYearFilter('all');
+    setStatusFilter('all');
+    setPage(1);
+  };
 
-          <div className="flex flex-wrap gap-2">
+  const restrictedTotal = statusCounts.Inactive + statusCounts.Suspended;
+
+  return (
+    <div className="space-y-5">
+      {/* Page Hero Banner */}
+      <PageHeroBanner
+        title="Students & Accounts"
+        description="Manage student portal enrollment, institutional accounts, verification, and access controls."
+        illustrationSrc="/assets/students_group_hero.png"
+        illustrationAlt="Build-X Students"
+        actions={
+          <>
             <Button
               type="button"
               variant="outline"
               onClick={handleExportCsv}
-              className="bx-accent-outline-btn gap-2 text-xs"
+              className="gap-2 bg-white text-xs"
             >
-              <Download className="h-4 w-4" />
+              <Download className="h-3.5 w-3.5" />
               Export CSV
             </Button>
-
-            <Button
-              type="button"
-              onClick={openAddModal}
-              className="bx-accent-btn gap-2 text-xs"
-            >
-              <Plus className="h-4 w-4" />
-              Add student
+            <Button type="button" onClick={openAddModal} className="gap-2 text-xs">
+              <Plus className="h-3.5 w-3.5" />
+              Add Student
             </Button>
-          </div>
-        </CardContent>
-      </Card>
+          </>
+        }
+      />
 
-      {/* Statistics Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {/* Total Students */}
-        <Card className="border border-slate-200 bg-white shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
-          <CardContent className="flex items-center justify-between p-5">
-            <div>
-              <p className="text-xs font-medium text-slate-500">
-                Total Students
-              </p>
-              <p className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-                {state.students.length}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Registered accounts
-              </p>
-            </div>
+      {/* Summary Metric Cards */}
+      <section
+        aria-label="Account summary metrics"
+        className="grid grid-cols-2 gap-3.5 xl:grid-cols-4"
+      >
+        <SummaryStatCard
+          label="Total Students"
+          value={state.students.length}
+          sublabel="Registered accounts"
+          icon={Users}
+          tone="blue"
+          active={activeTab === 'students' && statusFilter === 'all'}
+          onClick={() => {
+            setActiveTab('students');
+            setStatusFilter('all');
+            setPage(1);
+          }}
+        />
+        <SummaryStatCard
+          label="Active Accounts"
+          value={statusCounts.Active}
+          sublabel="Accounts enabled"
+          icon={UserCheck}
+          tone="emerald"
+          active={activeTab === 'students' && statusFilter === 'Active'}
+          onClick={() => {
+            setActiveTab('students');
+            setStatusFilter('Active');
+            setPage(1);
+          }}
+        />
+        <SummaryStatCard
+          label="Inactive Accounts"
+          value={statusCounts.Inactive}
+          sublabel="Pending / inactive"
+          icon={UserX}
+          tone="amber"
+          active={statusFilter === 'Inactive'}
+          onClick={() => {
+            setActiveTab('students');
+            setStatusFilter('Inactive');
+            setPage(1);
+          }}
+        />
+        <SummaryStatCard
+          label="Blocked / Suspended"
+          value={statusCounts.Suspended}
+          sublabel="Access restricted"
+          icon={ShieldAlert}
+          tone="rose"
+          active={statusFilter === 'Suspended'}
+          onClick={() => {
+            setActiveTab('students');
+            setStatusFilter('Suspended');
+            setPage(1);
+          }}
+        />
+      </section>
 
-            <div className="bx-accent-icon flex h-10 w-10 items-center justify-center rounded-xl border">
-              <Users className="h-4 w-4" />
-            </div>
-          </CardContent>
-        </Card>
+      {/* Main Directory Card */}
+      <Card className="overflow-hidden py-0">
+        {/* Directory Tabs */}
+        <div className="px-5 pt-2">
+          <Tabs
+            value={activeTab}
+            onValueChange={(v) => {
+              setActiveTab(v as AccountsTab);
+              setSelectedIds([]);
+              setPage(1);
+            }}
+          >
+            <TabsList>
+              <TabsTrigger value="students">
+                Students
+                <span className="rounded-full bg-[#e6f0ff] px-2 py-0.5 text-[11px] font-semibold text-[#1d4ed8] tabular-nums">
+                  {state.students.length}
+                </span>
+              </TabsTrigger>
+              <TabsTrigger value="admins">
+                Admin Accounts
+                {staffAccounts.length > 0 && (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+                    {staffAccounts.length}
+                  </span>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="restricted">
+                Inactive / Blocked
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums">
+                  {restrictedTotal}
+                </span>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
 
-        {/* Active */}
-        <Card className="border border-slate-200 bg-white shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
-          <CardContent className="flex items-center justify-between p-5">
-            <div>
-              <p className="text-xs font-medium text-slate-500">Active</p>
-              <p className="mt-2 font-display text-2xl font-bold tracking-tight text-emerald-700 tabular-nums">
-                {statusCounts.Active}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Accounts enabled
-              </p>
-            </div>
-
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700">
-              <UserCheck className="h-4 w-4" />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Inactive */}
-        <Card className="border border-slate-200 bg-white shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
-          <CardContent className="flex items-center justify-between p-5">
-            <div>
-              <p className="text-xs font-medium text-slate-500">Inactive</p>
-              <p className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-700 tabular-nums">
-                {statusCounts.Inactive}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Accounts not active
-              </p>
-            </div>
-
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-600">
-              <UserX className="h-4 w-4" />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Suspended */}
-        <Card className="border border-slate-200 bg-white shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
-          <CardContent className="flex items-center justify-between p-5">
-            <div>
-              <p className="text-xs font-medium text-slate-500">Suspended</p>
-              <p className="mt-2 font-display text-2xl font-bold tracking-tight text-rose-700 tabular-nums">
-                {statusCounts.Suspended}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Access restricted
-              </p>
-            </div>
-
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700">
-              <ShieldAlert className="h-4 w-4" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Student Table and Filters */}
-      <Card className="overflow-hidden border border-slate-200 bg-white py-0 shadow-none">
-        <div className="flex flex-col gap-3 border-b border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between">
+        {/* Filter Bar */}
+        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative max-w-md flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input
               type="text"
-              aria-label="Search students"
+              aria-label="Search accounts"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search by name, email, or student ID"
-              className="h-10 bg-slate-50/70 pl-9 text-xs"
+              placeholder={
+                activeTab === 'admins'
+                  ? 'Search institutional staff by name, email, or role...'
+                  : 'Search by name, email, or roll number...'
+              }
+              className="h-9 rounded-xl border-slate-200 bg-[#f8faff] pl-9 text-xs"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <Select
               value={deptFilter}
               onValueChange={(v) => {
@@ -396,7 +454,7 @@ export function StudentsPage() {
                 }
               }}
             >
-              <SelectTrigger aria-label="Filter by department" className="h-10 w-40 bg-white text-xs">
+              <SelectTrigger aria-label="Filter by department" className="h-9 w-40 rounded-xl bg-white text-xs">
                 <SelectValue>
                   {deptFilter === 'all' ? 'All departments' : deptFilter}
                 </SelectValue>
@@ -411,59 +469,76 @@ export function StudentsPage() {
               </SelectContent>
             </Select>
 
-            <Select
-              value={yearFilter}
-              onValueChange={(v) => {
-                if (v) {
-                  setYearFilter(v);
-                  setPage(1);
-                }
-              }}
-            >
-              <SelectTrigger aria-label="Filter by year" className="h-10 w-32 bg-white text-xs">
-                <SelectValue>
-                  {yearFilter === 'all' ? 'All years' : `Year ${yearFilter}`}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All years</SelectItem>
-                <SelectItem value="1">Year 1</SelectItem>
-                <SelectItem value="2">Year 2</SelectItem>
-                <SelectItem value="3">Year 3</SelectItem>
-                <SelectItem value="4">Year 4</SelectItem>
-              </SelectContent>
-            </Select>
+            {activeTab !== 'admins' && (
+              <>
+                <Select
+                  value={yearFilter}
+                  onValueChange={(v) => {
+                    if (v) {
+                      setYearFilter(v);
+                      setPage(1);
+                    }
+                  }}
+                >
+                  <SelectTrigger aria-label="Filter by year" className="h-9 w-32 rounded-xl bg-white text-xs">
+                    <SelectValue>
+                      {yearFilter === 'all' ? 'All years' : `Year ${yearFilter}`}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All years</SelectItem>
+                    <SelectItem value="1">Year 1</SelectItem>
+                    <SelectItem value="2">Year 2</SelectItem>
+                    <SelectItem value="3">Year 3</SelectItem>
+                    <SelectItem value="4">Year 4</SelectItem>
+                  </SelectContent>
+                </Select>
 
-            <Select
-              value={statusFilter}
-              onValueChange={(v) => {
-                if (v) {
-                  setStatusFilter(v);
-                  setPage(1);
-                }
-              }}
-            >
-              <SelectTrigger aria-label="Filter by status" className="h-10 w-36 bg-white text-xs">
-                <SelectValue>
-                  {statusFilter === 'all' ? 'All status' : statusFilter}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All status</SelectItem>
-                <SelectItem value="Active">Active</SelectItem>
-                <SelectItem value="Inactive">Inactive</SelectItem>
-                <SelectItem value="Suspended">Suspended</SelectItem>
-              </SelectContent>
-            </Select>
+                <Select
+                  value={statusFilter}
+                  onValueChange={(v) => {
+                    if (v) {
+                      setStatusFilter(v);
+                      setPage(1);
+                    }
+                  }}
+                >
+                  <SelectTrigger aria-label="Filter by status" className="h-9 w-36 rounded-xl bg-white text-xs">
+                    <SelectValue>
+                      {statusFilter === 'all' ? 'All status' : statusFilter}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All status</SelectItem>
+                    <SelectItem value="Active">Active</SelectItem>
+                    <SelectItem value="Inactive">Inactive</SelectItem>
+                    <SelectItem value="Suspended">Suspended</SelectItem>
+                  </SelectContent>
+                </Select>
+              </>
+            )}
+
+            {(query || deptFilter !== 'all' || yearFilter !== 'all' || statusFilter !== 'all') && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={resetFilters}
+                className="h-9 gap-1.5 text-xs"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </Button>
+            )}
           </div>
         </div>
 
-        {selectedIds.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] px-4 py-2.5 text-xs">
-            <span className="font-medium text-[var(--bx-accent-soft-text)] tabular-nums">
+        {/* Bulk Action Bar */}
+        {activeTab !== 'admins' && selectedIds.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-200/70 bg-[#eef5ff] px-5 py-2.5 text-xs">
+            <span className="font-semibold text-[#1d4ed8] tabular-nums">
               {selectedIds.length} student(s) selected
             </span>
-
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
@@ -478,7 +553,6 @@ export function StudentsPage() {
                 <UserCheck className="h-3.5 w-3.5" />
                 Activate
               </Button>
-
               <Button
                 type="button"
                 variant="outline"
@@ -492,7 +566,6 @@ export function StudentsPage() {
                 <UserX className="h-3.5 w-3.5" />
                 Suspend
               </Button>
-
               <Button
                 type="button"
                 variant="outline"
@@ -510,23 +583,70 @@ export function StudentsPage() {
           </div>
         )}
 
-        {paginated.length === 0 ? (
+        {/* Table Content */}
+        {activeTab === 'admins' ? (
+          loadingStaff ? (
+            <div className="px-6 py-12 text-center text-xs text-slate-500">
+              Loading institutional admin &amp; faculty accounts…
+            </div>
+          ) : filteredStaff.length === 0 ? (
+            <EmptyState
+              title="No matching admin accounts"
+              description="No institutional administrator, principal, or HOD accounts matched your query."
+              actionLabel="Reset filters"
+              onAction={resetFilters}
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="px-5">Account Holder</TableHead>
+                  <TableHead className="px-5">Role</TableHead>
+                  <TableHead className="px-5">Department</TableHead>
+                  <TableHead className="px-5">Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredStaff.map((acc) => (
+                  <TableRow key={acc.id}>
+                    <TableCell className="px-5 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <AvatarMonogram name={acc.name} size="sm" tone="accent" />
+                        <div>
+                          <p className="font-semibold text-slate-900">{acc.name}</p>
+                          <p className="text-[11px] text-slate-500">{acc.email}</p>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="px-5 py-3.5">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/80 bg-[#eef5ff] px-2.5 py-0.5 text-[11px] font-semibold text-[#1d4ed8]">
+                        <ShieldCheck className="h-3 w-3" />
+                        {ROLE_LABEL[acc.role] ?? acc.role}
+                      </span>
+                    </TableCell>
+                    <TableCell className="px-5 py-3.5 font-medium text-slate-700">
+                      {acc.departmentCode ?? 'Institution-wide'}
+                    </TableCell>
+                    <TableCell className="px-5 py-3.5">
+                      <StatusTag status={acc.active ? 'Active' : 'Inactive'} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )
+        ) : paginated.length === 0 ? (
           <EmptyState
             title="No matching students"
             description="Adjust your search query or clear the active department, year, or status filters."
             actionLabel="Reset filters"
-            onAction={() => {
-              setQuery('');
-              setDeptFilter('all');
-              setYearFilter('all');
-              setStatusFilter('all');
-            }}
+            onAction={resetFilters}
           />
         ) : (
-          <Table className="text-xs">
+          <Table>
             <TableHeader>
-              <TableRow className="bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
-                <TableHead className="w-10 px-4">
+              <TableRow>
+                <TableHead className="w-10 px-5">
                   <Checkbox
                     aria-label="Select all students on page"
                     checked={allOnPageSelected}
@@ -534,26 +654,24 @@ export function StudentsPage() {
                   />
                 </TableHead>
                 <TableHead className="px-4">Student</TableHead>
-                <TableHead className="px-4">Student ID</TableHead>
+                <TableHead className="px-4">Roll / Student ID</TableHead>
                 <TableHead className="px-4">Department</TableHead>
                 <TableHead className="px-4">Year</TableHead>
-                <TableHead className="px-4">Status</TableHead>
-                <TableHead className="px-4">Joined</TableHead>
-                <TableHead className="px-4 text-right">Actions</TableHead>
+                <TableHead className="px-4">Account Status</TableHead>
+                <TableHead className="px-4">Joined Date</TableHead>
+                <TableHead className="px-5 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
-
             <TableBody>
               {paginated.map((s) => (
-                <TableRow key={s.id} className="transition-colors hover:bg-[var(--bx-surface-tint)]">
-                  <TableCell className="px-4 py-3">
+                <TableRow key={s.id}>
+                  <TableCell className="px-5 py-3">
                     <Checkbox
                       aria-label={`Select ${s.name}`}
                       checked={selectedIds.includes(s.id)}
                       onCheckedChange={() => toggleRow(s.id)}
                     />
                   </TableCell>
-
                   <TableCell className="px-4 py-3">
                     <button
                       type="button"
@@ -562,35 +680,31 @@ export function StudentsPage() {
                     >
                       <AvatarMonogram name={s.name} size="sm" tone="accent" />
                       <div>
-                        <p className="font-semibold text-slate-900 transition-colors group-hover:text-[var(--bx-accent-soft-text)]">
+                        <p className="font-semibold text-slate-900 transition-colors group-hover:text-[#1a73e8]">
                           {s.name}
                         </p>
                         <p className="text-[11px] text-slate-500">{s.email}</p>
                       </div>
                     </button>
                   </TableCell>
-
-                  <TableCell className="px-4 py-3 font-mono text-slate-700">
+                  <TableCell className="px-4 py-3 font-mono font-medium text-slate-700">
                     {s.studentId}
                   </TableCell>
-
-                  <TableCell className="px-4 py-3 font-medium text-slate-700">
-                    {s.departmentCode}
+                  <TableCell className="px-4 py-3">
+                    <span className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                      {s.departmentCode}
+                    </span>
                   </TableCell>
-
                   <TableCell className="px-4 py-3 text-slate-600 tabular-nums">
                     Year {s.year}
                   </TableCell>
-
                   <TableCell className="px-4 py-3">
                     <StatusTag status={s.status} />
                   </TableCell>
-
                   <TableCell className="px-4 py-3 text-slate-500 tabular-nums">
                     {formatDisplayDate(s.joinedDate)}
                   </TableCell>
-
-                  <TableCell className="px-4 py-3 text-right">
+                  <TableCell className="px-5 py-3 text-right">
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         render={
@@ -604,7 +718,6 @@ export function StudentsPage() {
                       >
                         <MoreHorizontal className="h-4 w-4" />
                       </DropdownMenuTrigger>
-
                       <DropdownMenuContent align="end" className="w-44">
                         <DropdownMenuItem
                           onClick={() => setDrawerStudent(s)}
@@ -612,14 +725,12 @@ export function StudentsPage() {
                         >
                           View profile
                         </DropdownMenuItem>
-
                         <DropdownMenuItem
                           onClick={() => openEditModal(s)}
                           className="text-xs"
                         >
                           Edit details
                         </DropdownMenuItem>
-
                         {s.status !== 'Active' && (
                           <DropdownMenuItem
                             onClick={() => void setStudentStatus(s.id, 'Active')}
@@ -628,7 +739,6 @@ export function StudentsPage() {
                             Activate account
                           </DropdownMenuItem>
                         )}
-
                         {s.status !== 'Suspended' && (
                           <DropdownMenuItem
                             onClick={() => void setStudentStatus(s.id, 'Suspended')}
@@ -637,9 +747,7 @@ export function StudentsPage() {
                             Suspend account
                           </DropdownMenuItem>
                         )}
-
                         <DropdownMenuSeparator />
-
                         <DropdownMenuItem
                           variant="destructive"
                           onClick={() => void deleteStudents([s.id])}
@@ -656,14 +764,16 @@ export function StudentsPage() {
           </Table>
         )}
 
-        <Pagination
-          page={safePage}
-          totalPages={totalPages}
-          totalItems={filtered.length}
-          pageSize={PAGE_SIZE}
-          itemLabel="students"
-          onPageChange={setPage}
-        />
+        {activeTab !== 'admins' && (
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            totalItems={filtered.length}
+            pageSize={PAGE_SIZE}
+            itemLabel="students"
+            onPageChange={setPage}
+          />
+        )}
       </Card>
 
       {/* Add / Edit Student Dialog */}
@@ -682,22 +792,19 @@ export function StudentsPage() {
               Provision institutional portal credentials and department enrollment.
             </DialogDescription>
           </DialogHeader>
-
           <form onSubmit={handleSaveStudent} className="space-y-4" noValidate>
             <div className="space-y-1.5">
-              <Label htmlFor="stu-name" className="text-xs">Full name</Label>
+              <Label htmlFor="stu-name" className="text-xs">
+                Full name
+              </Label>
               <Input
                 id="stu-name"
                 type="text"
                 value={formState.name}
-                onChange={(e) =>
-                  setFormState((f) => ({ ...f, name: e.target.value }))
-                }
+                onChange={(e) => setFormState((f) => ({ ...f, name: e.target.value }))}
                 placeholder="e.g. Karthikeya"
               />
-              {formErrors.name && (
-                <p className="text-xs text-rose-600">{formErrors.name}</p>
-              )}
+              {formErrors.name && <p className="text-xs text-rose-600">{formErrors.name}</p>}
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -709,25 +816,21 @@ export function StudentsPage() {
                   id="stu-email"
                   type="email"
                   value={formState.email}
-                  onChange={(e) =>
-                    setFormState((f) => ({ ...f, email: e.target.value }))
-                  }
+                  onChange={(e) => setFormState((f) => ({ ...f, email: e.target.value }))}
                   placeholder="name@student.buildx.edu"
                 />
-                {formErrors.email && (
-                  <p className="text-xs text-rose-600">{formErrors.email}</p>
-                )}
+                {formErrors.email && <p className="text-xs text-rose-600">{formErrors.email}</p>}
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="stu-id" className="text-xs">Student ID</Label>
+                <Label htmlFor="stu-id" className="text-xs">
+                  Student ID
+                </Label>
                 <Input
                   id="stu-id"
                   type="text"
                   value={formState.studentId}
-                  onChange={(e) =>
-                    setFormState((f) => ({ ...f, studentId: e.target.value }))
-                  }
+                  onChange={(e) => setFormState((f) => ({ ...f, studentId: e.target.value }))}
                   placeholder="BX2026CS101"
                   className="font-mono"
                 />
@@ -739,12 +842,12 @@ export function StudentsPage() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
-                <Label htmlFor="stu-dept" className="text-xs">Department</Label>
+                <Label htmlFor="stu-dept" className="text-xs">
+                  Department
+                </Label>
                 <Select
                   value={formState.departmentCode}
-                  onValueChange={(v) =>
-                    v && setFormState((f) => ({ ...f, departmentCode: v }))
-                  }
+                  onValueChange={(v) => v && setFormState((f) => ({ ...f, departmentCode: v }))}
                 >
                   <SelectTrigger id="stu-dept" className="w-full">
                     <SelectValue>{formState.departmentCode}</SelectValue>
@@ -760,14 +863,13 @@ export function StudentsPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="stu-year" className="text-xs">Academic year</Label>
+                <Label htmlFor="stu-year" className="text-xs">
+                  Academic year
+                </Label>
                 <Select
                   value={String(formState.year)}
                   onValueChange={(v) =>
-                    v && setFormState((f) => ({
-                      ...f,
-                      year: Number(v) as 1 | 2 | 3 | 4,
-                    }))
+                    v && setFormState((f) => ({ ...f, year: Number(v) as 1 | 2 | 3 | 4 }))
                   }
                 >
                   <SelectTrigger id="stu-year" className="w-full">
@@ -783,14 +885,13 @@ export function StudentsPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="stu-status" className="text-xs">Status</Label>
+                <Label htmlFor="stu-status" className="text-xs">
+                  Status
+                </Label>
                 <Select
                   value={formState.status}
                   onValueChange={(v) =>
-                    v && setFormState((f) => ({
-                      ...f,
-                      status: v as AccountStatus,
-                    }))
+                    v && setFormState((f) => ({ ...f, status: v as AccountStatus }))
                   }
                 >
                   <SelectTrigger id="stu-status" className="w-full">
@@ -813,9 +914,7 @@ export function StudentsPage() {
                 id="stu-phone"
                 type="text"
                 value={formState.phone}
-                onChange={(e) =>
-                  setFormState((f) => ({ ...f, phone: e.target.value }))
-                }
+                onChange={(e) => setFormState((f) => ({ ...f, phone: e.target.value }))}
                 placeholder="+91 98450 00000"
               />
             </div>
@@ -824,11 +923,7 @@ export function StudentsPage() {
               <Button type="button" variant="outline" onClick={closeAddModal}>
                 Cancel
               </Button>
-              <Button
-                type="submit"
-                disabled={saving}
-                className="bx-accent-btn text-xs"
-              >
+              <Button type="submit" disabled={saving} className="text-xs">
                 {saving
                   ? 'Saving…'
                   : editingStudent
@@ -857,59 +952,38 @@ export function StudentsPage() {
             <div className="space-y-6 p-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <AvatarMonogram
-                    name={drawerStudent.name}
-                    size="lg"
-                    tone="accent"
-                  />
+                  <AvatarMonogram name={drawerStudent.name} size="lg" tone="accent" />
                   <div>
-                    <p className="text-sm font-semibold text-slate-900">
-                      {drawerStudent.name}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {drawerStudent.email}
-                    </p>
+                    <p className="text-sm font-semibold text-slate-900">{drawerStudent.name}</p>
+                    <p className="text-xs text-slate-500">{drawerStudent.email}</p>
                   </div>
                 </div>
                 <StatusTag status={drawerStudent.status} />
               </div>
 
-              <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/50 text-xs">
+              <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-[#f8faff] text-xs">
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Student ID</dt>
-                  <dd className="font-mono font-medium text-slate-900">
-                    {drawerStudent.studentId}
-                  </dd>
+                  <dd className="font-mono font-medium text-slate-900">{drawerStudent.studentId}</dd>
                 </div>
-
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Department</dt>
-                  <dd className="font-medium text-slate-900">
-                    {drawerStudent.departmentCode}
-                  </dd>
+                  <dd className="font-medium text-slate-900">{drawerStudent.departmentCode}</dd>
                 </div>
-
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Enrollment Year</dt>
-                  <dd className="font-medium text-slate-900">
-                    Year {drawerStudent.year}
-                  </dd>
+                  <dd className="font-medium text-slate-900">Year {drawerStudent.year}</dd>
                 </div>
-
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Current CGPA</dt>
-                  <dd className="font-mono font-medium text-slate-900">
-                    {drawerStudent.gpa ?? '8.5'}
-                  </dd>
+                  <dd className="font-mono font-medium text-slate-900">{drawerStudent.gpa ?? '8.5'}</dd>
                 </div>
-
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Submitted Projects</dt>
                   <dd className="font-mono font-medium text-slate-900">
                     {drawerStudent.projectsCount}
                   </dd>
                 </div>
-
                 <div className="flex justify-between px-4 py-3">
                   <dt className="text-slate-500">Joined</dt>
                   <dd className="font-medium text-slate-900">
@@ -931,26 +1005,19 @@ export function StudentsPage() {
                 >
                   Edit profile
                 </Button>
-
                 <Button
                   type="button"
                   onClick={async () => {
                     const next: AccountStatus =
-                      drawerStudent.status === 'Active'
-                        ? 'Suspended'
-                        : 'Active';
-
+                      drawerStudent.status === 'Active' ? 'Suspended' : 'Active';
                     const ok = await setStudentStatus(drawerStudent.id, next);
-
                     if (ok) {
                       setDrawerStudent({ ...drawerStudent, status: next });
                     }
                   }}
-                  className="bx-accent-btn flex-1 text-xs"
+                  className="flex-1 text-xs"
                 >
-                  {drawerStudent.status === 'Active'
-                    ? 'Suspend account'
-                    : 'Activate account'}
+                  {drawerStudent.status === 'Active' ? 'Suspend account' : 'Activate account'}
                 </Button>
               </div>
             </div>

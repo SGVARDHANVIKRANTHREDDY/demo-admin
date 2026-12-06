@@ -6,6 +6,7 @@ import {
   type AuditLogEntry,
   type AuditLogScope,
   type BuildXState,
+  type Department,
   type MailFolder,
   type MailMessage,
   type MailRecipientRef,
@@ -1413,5 +1414,90 @@ export function validateAttachmentMetadata(input: {
   }
   return { valid: true };
 }
+
+export interface MonthlySubmissionPoint {
+  monthKey: string;
+  label: string;
+  count: number;
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function computeProjectSubmissionsLast6Months(
+  projects: ProjectSubmission[],
+  referenceDate: Date = new Date(),
+): MonthlySubmissionPoint[] {
+  let endYear = referenceDate.getFullYear();
+  let endMonth = referenceDate.getMonth(); // 0-indexed
+
+  for (const p of projects) {
+    const match = /^(\d{4})-(\d{2})/.exec(p.submittedDate);
+    if (!match) continue;
+    const y = Number(match[1]);
+    const m = Number(match[2]) - 1;
+    if (y > endYear || (y === endYear && m > endMonth)) {
+      endYear = y;
+      endMonth = m;
+    }
+  }
+
+  const countsByKey = new Map<string, number>();
+  for (const p of projects) {
+    const match = /^(\d{4})-(\d{2})/.exec(p.submittedDate);
+    if (!match) continue;
+    const key = `${match[1]}-${match[2]}`;
+    countsByKey.set(key, (countsByKey.get(key) ?? 0) + 1);
+  }
+
+  const points: MonthlySubmissionPoint[] = [];
+  for (let offset = 5; offset >= 0; offset -= 1) {
+    const dt = new Date(endYear, endMonth - offset, 1);
+    const y = dt.getFullYear();
+    const m = dt.getMonth();
+    const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+    points.push({
+      monthKey: key,
+      label: SHORT_MONTHS[m],
+      count: countsByKey.get(key) ?? 0,
+    });
+  }
+  return points;
+}
+
+export interface DepartmentPerformanceRow {
+  id: string;
+  code: string;
+  name: string;
+  projectsCount: number;
+  submissionCount: number;
+  verifiedCount: number;
+  verifiedRate: number;
+}
+
+export function computeDepartmentPerformance(
+  departments: Department[],
+  projects: ProjectSubmission[],
+): DepartmentPerformanceRow[] {
+  return departments
+    .map((dept) => {
+      const deptProjects = projects.filter((p) => p.departmentCode === dept.code);
+      const verifiedCount = deptProjects.filter((p) => p.status !== 'Pending').length;
+      const verifiedRate =
+        deptProjects.length > 0
+          ? Math.round((verifiedCount / deptProjects.length) * 100)
+          : 0;
+      return {
+        id: dept.id,
+        code: dept.code,
+        name: dept.name,
+        projectsCount: Math.max(dept.projectCount, deptProjects.length),
+        submissionCount: deptProjects.length,
+        verifiedCount,
+        verifiedRate,
+      };
+    })
+    .sort((a, b) => b.projectsCount - a.projectsCount);
+}
+
 
 

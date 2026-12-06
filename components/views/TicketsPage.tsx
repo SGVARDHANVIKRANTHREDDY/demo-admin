@@ -38,8 +38,10 @@ import {
 import {
   AvatarMonogram,
   EmptyState,
+  PageHeroBanner,
   Pagination,
   StatusTag,
+  SummaryStatCard,
 } from '@/components/common/UiPrimitives';
 import { CreateTicketModal } from '@/components/tickets/CreateTicketModal';
 import { useBuildX } from '@/context/BuildXContext';
@@ -73,6 +75,15 @@ const VALID_QUEUES: TicketQueueTab[] = [
   'closed-revived',
 ];
 
+const QUEUE_TITLES: Record<TicketQueueTab, string> = {
+  all: 'Ticket Management',
+  unassigned: 'Unassigned Tickets',
+  'project-reviews': 'Project Review Tickets',
+  'student-support': 'Student Support Tickets',
+  'team-requests': 'Team Request Tickets',
+  'closed-revived': 'Closed / Revived Tickets',
+};
+
 export function TicketsPage() {
   const { state, navigate, showToast, refreshState } = useBuildX();
   const searchParams = useSearchParams();
@@ -82,9 +93,8 @@ export function TicketsPage() {
 
   const rawQueueParam = searchParams.get('queue') as TicketQueueTab | null;
   const queue: TicketQueueTab =
-    rawQueueParam && VALID_QUEUES.includes(rawQueueParam)
-      ? rawQueueParam
-      : 'all';
+    rawQueueParam && VALID_QUEUES.includes(rawQueueParam) ? rawQueueParam : 'all';
+
   const [closedSubTab, setClosedSubTab] = useState<'all' | 'Closed' | 'Reopened'>('all');
   const [query, setQuery] = useState('');
   const [ticketTypeFilter, setTicketTypeFilter] = useState<'all' | TicketType>('all');
@@ -122,12 +132,10 @@ export function TicketsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Bulk & quick assign (Super Admin only)
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkAssigneeId, setBulkAssigneeId] = useState<string>('');
   const [bulkAssigning, setBulkAssigning] = useState(false);
 
-  // Create ticket modal
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [createDefaultType, setCreateDefaultType] = useState<'Student Support' | 'Team Request'>(
     'Student Support',
@@ -165,13 +173,16 @@ export function TicketsPage() {
   ]);
 
   const applyTicketsPayload = useCallback(
-    (data: {
-      tickets?: TicketRecord[];
-      stats?: TicketSummaryStats;
-      assignees?: UserAccount[];
-      storageHealth?: StorageHealthInfo;
-      error?: string;
-    }, ok: boolean) => {
+    (
+      data: {
+        tickets?: TicketRecord[];
+        stats?: TicketSummaryStats;
+        assignees?: UserAccount[];
+        storageHealth?: StorageHealthInfo;
+        error?: string;
+      },
+      ok: boolean,
+    ) => {
       if (!ok) {
         setLoadError(data.error ?? 'Failed to load tickets.');
         return;
@@ -317,41 +328,22 @@ export function TicketsPage() {
     }
   };
 
-  const summaryCards = [
-    { label: 'Total Tickets', value: stats.total, icon: TicketIcon, tone: 'text-slate-900' },
-    { label: 'New Tickets', value: stats.newCount, icon: Inbox, tone: 'text-sky-700' },
-    { label: 'Unassigned', value: stats.unassigned, icon: UserCheck, tone: 'text-amber-700' },
-    { label: 'In Progress', value: stats.inProgress, icon: Clock, tone: 'text-blue-700' },
-    {
-      label: 'Waiting for Student',
-      value: stats.waitingForStudent,
-      icon: LifeBuoy,
-      tone: 'text-orange-700',
-    },
-    { label: 'Resolved', value: stats.resolved, icon: CheckCircle2, tone: 'text-emerald-700' },
-    { label: 'Closed', value: stats.closed, icon: Archive, tone: 'text-slate-700' },
-  ];
-
   const allOnPageSelected =
     paginated.length > 0 && paginated.every((t) => selectedIds.includes(t.id));
 
   return (
-    <div className="space-y-6">
-      {/* Page Banner */}
-      <Card className="bx-page-banner overflow-hidden border shadow-none">
-        <CardContent className="flex flex-col gap-4 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-              {isStudent ? 'My Support & Review Tickets' : 'Ticket Management'}
-            </h1>
-            <p className="mt-1 text-sm text-slate-600">
-              {isStudent
-                ? 'Submit platform support requests, request project team changes, and track your linked project review tickets.'
-                : 'Manage linked Project Review tickets, Student Support issues, Team Requests, and phone-logged escalations.'}
-            </p>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+    <div className="space-y-5">
+      <PageHeroBanner
+        title={isStudent ? 'My Support & Review Tickets' : QUEUE_TITLES[queue]}
+        description={
+          isStudent
+            ? 'Submit platform support requests, request project team changes, and track your linked project review tickets.'
+            : 'Manage linked Project Review tickets, Student Support issues, Team Requests, and escalations.'
+        }
+        illustrationSrc="/assets/icon_help_message.png"
+        illustrationAlt="Ticket Management"
+        actions={
+          <>
             {hasActiveFilters && (
               <Button
                 type="button"
@@ -360,7 +352,7 @@ export function TicketsPage() {
                 className="gap-1.5 bg-white text-xs"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Reset filters
+                Reset
               </Button>
             )}
             <Button
@@ -370,7 +362,7 @@ export function TicketsPage() {
                 setCreateDefaultType('Team Request');
                 setCreateModalOpen(true);
               }}
-              className="bx-accent-outline-btn gap-1.5 text-xs"
+              className="gap-1.5 bg-white text-xs"
             >
               <Users className="h-3.5 w-3.5" />
               New Team Request
@@ -381,20 +373,19 @@ export function TicketsPage() {
                 setCreateDefaultType('Student Support');
                 setCreateModalOpen(true);
               }}
-              className="bx-accent-btn gap-1.5 text-xs"
+              className="gap-1.5 text-xs font-semibold"
             >
               <Plus className="h-3.5 w-3.5" />
               {isStudent ? 'Report Issue' : 'Create Ticket'}
             </Button>
-          </div>
-        </CardContent>
-      </Card>
+          </>
+        }
+      />
 
-      {/* Storage Durability Warning (only if running on non-durable temp dir in production) */}
       {storageHealth && !storageHealth.isDurable && !isStudent && (
         <div
           role="status"
-          className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+          className="flex items-start gap-3 rounded-2xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-xs text-amber-900"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
           <div>
@@ -404,35 +395,91 @@ export function TicketsPage() {
         </div>
       )}
 
-      {/* Summary Cards */}
+      {/* 7 Ticket Summary Metric Cards (no duplicate queue tabs here; queues stay in sidebar) */}
       <section
         aria-label="Ticket summary metrics"
         className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7"
       >
-        {summaryCards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <Card
-              key={card.label}
-              className="border-slate-200 bg-white shadow-none transition-colors hover:border-[var(--bx-accent-border)]"
-            >
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-slate-500">{card.label}</span>
-                  <Icon className="h-3.5 w-3.5 text-slate-400" />
-                </div>
-                <p
-                  className={`mt-2 font-display text-2xl font-bold tracking-tight tabular-nums ${card.tone}`}
-                >
-                  {card.value}
-                </p>
-              </CardContent>
-            </Card>
-          );
-        })}
+        <SummaryStatCard
+          label="Total Tickets"
+          value={stats.total}
+          icon={TicketIcon}
+          tone="blue"
+          active={statusFilter === 'all' && assigneeFilter === 'all'}
+          onClick={() => {
+            setStatusFilter('all');
+            setAssigneeFilter('all');
+            setPage(1);
+          }}
+        />
+        <SummaryStatCard
+          label="New Tickets"
+          value={stats.newCount}
+          icon={Inbox}
+          tone="indigo"
+          active={statusFilter === 'New'}
+          onClick={() => {
+            setStatusFilter('New');
+            setPage(1);
+          }}
+        />
+        <SummaryStatCard
+          label="Unassigned"
+          value={stats.unassigned}
+          icon={UserCheck}
+          tone="amber"
+          active={assigneeFilter === 'unassigned'}
+          onClick={() => {
+            setAssigneeFilter(assigneeFilter === 'unassigned' ? 'all' : 'unassigned');
+            setPage(1);
+          }}
+        />
+        <SummaryStatCard
+          label="In Progress"
+          value={stats.inProgress}
+          icon={Clock}
+          tone="blue"
+          active={statusFilter === 'In Progress'}
+          onClick={() => {
+            setStatusFilter('In Progress');
+            setPage(1);
+          }}
+        />
+        <SummaryStatCard
+          label="Waiting Student"
+          value={stats.waitingForStudent}
+          icon={LifeBuoy}
+          tone="amber"
+          active={statusFilter === 'Waiting for Student'}
+          onClick={() => {
+            setStatusFilter('Waiting for Student');
+            setPage(1);
+          }}
+        />
+        <SummaryStatCard
+          label="Resolved"
+          value={stats.resolved}
+          icon={CheckCircle2}
+          tone="emerald"
+          active={statusFilter === 'Resolved'}
+          onClick={() => {
+            setStatusFilter('Resolved');
+            setPage(1);
+          }}
+        />
+        <SummaryStatCard
+          label="Closed"
+          value={stats.closed}
+          icon={Archive}
+          tone="slate"
+          active={statusFilter === 'Closed'}
+          onClick={() => {
+            setStatusFilter('Closed');
+            setPage(1);
+          }}
+        />
       </section>
 
-      {/* Closed / Revived Sub-tabs */}
       {queue === 'closed-revived' && (
         <div className="flex flex-wrap items-center gap-2">
           {(['all', 'Closed', 'Reopened'] as const).map((sub) => (
@@ -457,18 +504,14 @@ export function TicketsPage() {
         </div>
       )}
 
-      {/* Bulk Assign Toolbar (Super Admin in Unassigned or All queue) */}
       {isSuperAdmin && selectedIds.length > 0 && (
-        <Card className="border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] shadow-none">
+        <Card className="border-blue-200/80 bg-[#eef5ff]">
           <CardContent className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <p className="text-xs font-semibold text-slate-900">
+            <p className="text-xs font-semibold text-[#1d4ed8]">
               {selectedIds.length} ticket(s) selected for assignment
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <Select
-                value={bulkAssigneeId}
-                onValueChange={(v) => v && setBulkAssigneeId(v)}
-              >
+              <Select value={bulkAssigneeId} onValueChange={(v) => v && setBulkAssigneeId(v)}>
                 <SelectTrigger className="h-8 w-56 bg-white text-xs">
                   <SelectValue>
                     {(() => {
@@ -490,7 +533,7 @@ export function TicketsPage() {
                 size="sm"
                 disabled={bulkAssigning || !bulkAssigneeId}
                 onClick={handleBulkAssign}
-                className="bx-accent-btn text-xs"
+                className="text-xs"
               >
                 {bulkAssigning ? 'Assigning…' : 'Bulk Assign'}
               </Button>
@@ -508,12 +551,11 @@ export function TicketsPage() {
         </Card>
       )}
 
-      {/* Filter Bar & Table */}
-      <Card className="overflow-hidden border-slate-200 py-0 shadow-none">
-        <div className="space-y-3 border-b border-slate-200 bg-[var(--bx-surface-tint)] p-4">
+      <Card className="overflow-hidden py-0">
+        <div className="space-y-3 border-b border-slate-100 p-4 sm:px-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="relative max-w-md flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
                 type="text"
                 aria-label="Search tickets"
@@ -522,8 +564,8 @@ export function TicketsPage() {
                   setQuery(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Search BX-TKT number, subject, student, project, or admin..."
-                className="h-9 border-slate-200 bg-white pl-9 text-xs"
+                placeholder="Search BX-TKT number, title, student, project, or admin..."
+                className="h-9 rounded-xl border-slate-200 bg-[#f8faff] pl-9 text-xs"
               />
             </div>
 
@@ -538,7 +580,7 @@ export function TicketsPage() {
                     }
                   }}
                 >
-                  <SelectTrigger aria-label="Filter by ticket type" className="h-9 w-40 bg-white text-xs">
+                  <SelectTrigger aria-label="Filter by ticket type" className="h-9 w-40 rounded-xl bg-white text-xs">
                     <SelectValue>
                       {ticketTypeFilter === 'all' ? 'All types' : ticketTypeFilter}
                     </SelectValue>
@@ -564,7 +606,7 @@ export function TicketsPage() {
                     }
                   }}
                 >
-                  <SelectTrigger aria-label="Filter by issue category" className="h-9 w-48 bg-white text-xs">
+                  <SelectTrigger aria-label="Filter by issue category" className="h-9 w-48 rounded-xl bg-white text-xs">
                     <SelectValue>
                       {categoryFilter === 'all' ? 'All issue categories' : categoryFilter}
                     </SelectValue>
@@ -589,13 +631,13 @@ export function TicketsPage() {
                   }
                 }}
               >
-                <SelectTrigger aria-label="Filter by priority" className="h-9 w-36 bg-white text-xs">
+                <SelectTrigger aria-label="Filter by priority" className="h-9 w-36 rounded-xl bg-white text-xs">
                   <SelectValue>
-                    {priorityFilter === 'all' ? 'All priorities' : priorityFilter}
+                    {priorityFilter === 'all' ? 'All Priorities' : priorityFilter}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All priorities</SelectItem>
+                  <SelectItem value="all">All Priorities</SelectItem>
                   {TICKET_PRIORITIES.map((p) => (
                     <SelectItem key={p} value={p}>
                       {p}
@@ -613,13 +655,13 @@ export function TicketsPage() {
                   }
                 }}
               >
-                <SelectTrigger aria-label="Filter by status" className="h-9 w-44 bg-white text-xs">
+                <SelectTrigger aria-label="Filter by status" className="h-9 w-44 rounded-xl bg-white text-xs">
                   <SelectValue>
-                    {statusFilter === 'all' ? 'All statuses' : statusFilter}
+                    {statusFilter === 'all' ? 'All Statuses' : statusFilter}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All statuses</SelectItem>
+                  <SelectItem value="all">All Statuses</SelectItem>
                   {TICKET_STATUSES.map((s) => (
                     <SelectItem key={s} value={s}>
                       {s}
@@ -640,13 +682,11 @@ export function TicketsPage() {
                 }
               }}
             >
-              <SelectTrigger aria-label="Filter by department" className="h-8 w-36 bg-white text-xs">
-                <SelectValue>
-                  {deptFilter === 'all' ? 'All depts' : deptFilter}
-                </SelectValue>
+              <SelectTrigger aria-label="Filter by department" className="h-8 w-36 rounded-xl bg-white text-xs">
+                <SelectValue>{deptFilter === 'all' ? 'All Departments' : deptFilter}</SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All depts</SelectItem>
+                <SelectItem value="all">All Departments</SelectItem>
                 {state.departments.map((d) => (
                   <SelectItem key={d.id} value={d.code}>
                     {d.code}
@@ -666,17 +706,17 @@ export function TicketsPage() {
                     }
                   }}
                 >
-                  <SelectTrigger aria-label="Filter by assigned admin" className="h-8 w-44 bg-white text-xs">
+                  <SelectTrigger aria-label="Filter by assigned admin" className="h-8 w-44 rounded-xl bg-white text-xs">
                     <SelectValue>
                       {assigneeFilter === 'all'
-                        ? 'All assignees'
+                        ? 'All Assignees'
                         : assigneeFilter === 'unassigned'
                           ? 'Unassigned only'
                           : assignees.find((a) => a.id === assigneeFilter)?.name ?? 'Assignee'}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All assignees</SelectItem>
+                    <SelectItem value="all">All Assignees</SelectItem>
                     <SelectItem value="unassigned">Unassigned only</SelectItem>
                     {assignees.map((a) => (
                       <SelectItem key={a.id} value={a.id}>
@@ -695,13 +735,11 @@ export function TicketsPage() {
                     }
                   }}
                 >
-                  <SelectTrigger aria-label="Filter by source" className="h-8 w-40 bg-white text-xs">
-                    <SelectValue>
-                      {sourceFilter === 'all' ? 'All sources' : sourceFilter}
-                    </SelectValue>
+                  <SelectTrigger aria-label="Filter by source" className="h-8 w-40 rounded-xl bg-white text-xs">
+                    <SelectValue>{sourceFilter === 'all' ? 'All Sources' : sourceFilter}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All sources</SelectItem>
+                    <SelectItem value="all">All Sources</SelectItem>
                     {TICKET_SOURCES.map((s) => (
                       <SelectItem key={s} value={s}>
                         {s}
@@ -743,9 +781,7 @@ export function TicketsPage() {
         </div>
 
         {loading ? (
-          <div className="p-10 text-center text-xs text-slate-500">
-            Loading tickets…
-          </div>
+          <div className="p-10 text-center text-xs text-slate-500">Loading tickets…</div>
         ) : loadError ? (
           <EmptyState
             title="Unable to load tickets"
@@ -767,234 +803,221 @@ export function TicketsPage() {
             }}
           />
         ) : (
-          <div className="overflow-x-auto">
-            <Table className="text-xs">
-              <TableHeader>
-                <TableRow className="bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
-                  {isSuperAdmin && (
-                    <TableHead className="w-10 px-4">
-                      <Checkbox
-                        aria-label="Select all tickets on page"
-                        checked={allOnPageSelected}
-                        onCheckedChange={(checked) => {
-                          if (checked) {
-                            setSelectedIds((prev) =>
-                              Array.from(new Set([...prev, ...paginated.map((t) => t.id)])),
-                            );
-                          } else {
-                            const pageSet = new Set(paginated.map((t) => t.id));
-                            setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
-                          }
-                        }}
-                      />
-                    </TableHead>
-                  )}
-                  <TableHead className="px-4">Ticket</TableHead>
-                  <TableHead className="px-4">Requester</TableHead>
-                  <TableHead className="px-4">
-                    {queue === 'project-reviews'
-                      ? 'Linked Project'
-                      : queue === 'team-requests'
-                        ? 'Team Request'
-                        : 'Type & Source'}
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {isSuperAdmin && (
+                  <TableHead className="w-10 px-5">
+                    <Checkbox
+                      aria-label="Select all tickets on page"
+                      checked={allOnPageSelected}
+                      onCheckedChange={(checked) => {
+                        if (checked) {
+                          setSelectedIds((prev) =>
+                            Array.from(new Set([...prev, ...paginated.map((t) => t.id)])),
+                          );
+                        } else {
+                          const pageSet = new Set(paginated.map((t) => t.id));
+                          setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
+                        }
+                      }}
+                    />
                   </TableHead>
-                  <TableHead className="px-4">Priority</TableHead>
-                  <TableHead className="px-4">Status</TableHead>
-                  {queue === 'closed-revived' ? (
-                    <TableHead className="px-4">Closure / Reopening Reason</TableHead>
-                  ) : (
-                    <TableHead className="px-4">Assigned Admin</TableHead>
-                  )}
-                  <TableHead className="px-4">Updated</TableHead>
-                  {isSuperAdmin && queue === 'unassigned' && (
-                    <TableHead className="px-4 text-right">Quick Assign</TableHead>
-                  )}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {paginated.map((t) => {
-                  const linkedProj = t.projectId ? projectMap.get(t.projectId) : undefined;
-                  return (
-                    <TableRow
-                      key={t.id}
-                      className="transition-colors hover:bg-[var(--bx-surface-tint)]"
-                    >
-                      {isSuperAdmin && (
-                        <TableCell className="px-4 py-3">
-                          <Checkbox
-                            aria-label={`Select ${t.ticketNumber}`}
-                            checked={selectedIds.includes(t.id)}
-                            onCheckedChange={(checked) => {
-                              setSelectedIds((prev) =>
-                                checked
-                                  ? [...prev, t.id]
-                                  : prev.filter((id) => id !== t.id),
-                              );
-                            }}
-                          />
-                        </TableCell>
-                      )}
+                )}
+                <TableHead className="px-4">Ticket ID &amp; Title</TableHead>
+                <TableHead className="px-4">Raised By</TableHead>
+                <TableHead className="px-4">
+                  {queue === 'project-reviews'
+                    ? 'Linked Project'
+                    : queue === 'team-requests'
+                      ? 'Team Request'
+                      : 'Type & Source'}
+                </TableHead>
+                <TableHead className="px-4">Priority</TableHead>
+                <TableHead className="px-4">Status</TableHead>
+                {queue === 'closed-revived' ? (
+                  <TableHead className="px-4">Closure / Reopening Reason</TableHead>
+                ) : (
+                  <TableHead className="px-4">Assigned Admin</TableHead>
+                )}
+                <TableHead className="px-4">Updated</TableHead>
+                {isSuperAdmin && queue === 'unassigned' && (
+                  <TableHead className="px-5 text-right">Quick Assign</TableHead>
+                )}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {paginated.map((t) => {
+                const linkedProj = t.projectId ? projectMap.get(t.projectId) : undefined;
+                return (
+                  <TableRow key={t.id}>
+                    {isSuperAdmin && (
+                      <TableCell className="px-5 py-3">
+                        <Checkbox
+                          aria-label={`Select ${t.ticketNumber}`}
+                          checked={selectedIds.includes(t.id)}
+                          onCheckedChange={(checked) => {
+                            setSelectedIds((prev) =>
+                              checked ? [...prev, t.id] : prev.filter((id) => id !== t.id),
+                            );
+                          }}
+                        />
+                      </TableCell>
+                    )}
 
-                      <TableCell className="px-4 py-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <a
-                            href={`/tickets/${t.id}`}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              navigate(`/tickets/${t.id}`);
-                            }}
-                            className="font-mono text-[11px] font-semibold text-[var(--bx-accent-soft-text)] hover:underline"
-                          >
-                            {t.ticketNumber}
-                          </a>
-                          {t.escalated && (
-                            <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
-                              Escalated
-                            </span>
-                          )}
-                        </div>
+                    <TableCell className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <a
                           href={`/tickets/${t.id}`}
                           onClick={(e) => {
                             e.preventDefault();
                             navigate(`/tickets/${t.id}`);
                           }}
-                          className="mt-0.5 block max-w-xs truncate font-semibold text-slate-900 hover:text-[var(--bx-accent-soft-text)]"
+                          className="font-mono text-[11px] font-bold text-[#1d4ed8] hover:underline"
                         >
-                          {t.title}
+                          {t.ticketNumber}
                         </a>
-                        <p className="mt-0.5 text-[11px] text-slate-500">{t.category}</p>
-                      </TableCell>
+                        {t.escalated && (
+                          <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                            Escalated
+                          </span>
+                        )}
+                      </div>
+                      <a
+                        href={`/tickets/${t.id}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate(`/tickets/${t.id}`);
+                        }}
+                        className="mt-0.5 block max-w-xs truncate font-semibold text-slate-900 hover:text-[#1a73e8]"
+                      >
+                        {t.title}
+                      </a>
+                      <p className="mt-0.5 text-[11px] text-slate-500">{t.category}</p>
+                    </TableCell>
 
-                      <TableCell className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <AvatarMonogram name={t.requesterName} size="sm" tone="slate" />
-                          <div className="min-w-0">
-                            <p className="font-medium text-slate-900">{t.requesterName}</p>
-                            <p className="text-[11px] text-slate-500">
-                              {t.departmentCode ?? 'General'}
-                              {t.studentId ? ` · ${t.studentId}` : ''}
-                            </p>
+                    <TableCell className="px-4 py-3">
+                      <div className="flex items-center gap-2.5">
+                        <AvatarMonogram name={t.requesterName} size="sm" tone="accent" />
+                        <div className="min-w-0">
+                          <p className="font-medium text-slate-900">{t.requesterName}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {t.departmentCode ?? 'General'}
+                            {t.studentId ? ` · ${t.studentId}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                    </TableCell>
+
+                    <TableCell className="px-4 py-3">
+                      {queue === 'project-reviews' && linkedProj ? (
+                        <div>
+                          <a
+                            href={`/projects/${linkedProj.id}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              navigate(`/projects/${linkedProj.id}`);
+                            }}
+                            className="font-semibold text-slate-900 hover:text-[#1a73e8] hover:underline"
+                          >
+                            {linkedProj.code} · {linkedProj.title}
+                          </a>
+                          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                            <span>Project:</span>
+                            <StatusTag status={linkedProj.status} />
                           </div>
                         </div>
-                      </TableCell>
+                      ) : queue === 'team-requests' && t.teamDetails ? (
+                        <div>
+                          <p className="font-semibold text-slate-900">
+                            {t.teamDetails.requestType}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {t.projectCode ? `${t.projectCode} · ` : ''}
+                            {t.teamDetails.targetMemberName ?? 'Team update'}
+                          </p>
+                        </div>
+                      ) : (
+                        <div>
+                          <p className="font-medium text-slate-800">{t.ticketType}</p>
+                          <p className="text-[11px] text-slate-500">{t.source}</p>
+                        </div>
+                      )}
+                    </TableCell>
 
+                    <TableCell className="px-4 py-3">
+                      <StatusTag status={t.priority} />
+                    </TableCell>
+
+                    <TableCell className="px-4 py-3">
+                      <StatusTag status={t.status} />
+                    </TableCell>
+
+                    {queue === 'closed-revived' ? (
+                      <TableCell className="max-w-xs px-4 py-3">
+                        {t.resolutionReason && (
+                          <p className="line-clamp-1 text-slate-700">
+                            <span className="font-semibold">Closed:</span> {t.resolutionReason}
+                          </p>
+                        )}
+                        {t.reopeningReason && (
+                          <p className="mt-0.5 line-clamp-1 text-indigo-800">
+                            <span className="font-semibold">Reopened:</span> {t.reopeningReason}
+                          </p>
+                        )}
+                        <p className="mt-0.5 text-[11px] text-slate-400">
+                          Closed by {t.closedByName ?? 'Admin'} · Owner:{' '}
+                          {t.assignedAdminName ?? 'Unassigned'}
+                        </p>
+                      </TableCell>
+                    ) : (
                       <TableCell className="px-4 py-3">
-                        {queue === 'project-reviews' && linkedProj ? (
-                          <div>
-                            <a
-                              href={`/projects/${linkedProj.id}`}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                navigate(`/projects/${linkedProj.id}`);
-                              }}
-                              className="font-semibold text-slate-900 hover:text-[var(--bx-accent-soft-text)] hover:underline"
-                            >
-                              {linkedProj.code} · {linkedProj.title}
-                            </a>
-                            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-                              <span>Project:</span>
-                              <StatusTag status={linkedProj.status} />
-                            </div>
-                          </div>
-                        ) : queue === 'team-requests' && t.teamDetails ? (
-                          <div>
-                            <p className="font-semibold text-slate-900">
-                              {t.teamDetails.requestType}
-                            </p>
-                            <p className="text-[11px] text-slate-500">
-                              {t.projectCode ? `${t.projectCode} · ` : ''}
-                              {t.teamDetails.targetMemberName ?? 'Team update'}
-                            </p>
+                        {t.assignedAdminName ? (
+                          <div className="flex items-center gap-2">
+                            <AvatarMonogram name={t.assignedAdminName} size="sm" tone="accent" />
+                            <span className="font-medium text-slate-900">
+                              {t.assignedAdminName}
+                            </span>
                           </div>
                         ) : (
-                          <div>
-                            <p className="font-medium text-slate-800">{t.ticketType}</p>
-                            <p className="text-[11px] text-slate-500">{t.source}</p>
-                          </div>
+                          <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                            Unassigned
+                          </span>
                         )}
                       </TableCell>
+                    )}
 
-                      <TableCell className="px-4 py-3">
-                        <StatusTag status={t.priority} />
+                    <TableCell className="px-4 py-3 font-mono text-[11px] text-slate-500 tabular-nums">
+                      <div>{t.updatedAt}</div>
+                      <div className="text-[10px] text-slate-400">Created {t.createdAt}</div>
+                    </TableCell>
+
+                    {isSuperAdmin && queue === 'unassigned' && (
+                      <TableCell className="px-5 py-3 text-right">
+                        <Select
+                          value=""
+                          onValueChange={(val) => {
+                            if (val) void handleQuickAssignSingle(t.id, val);
+                          }}
+                        >
+                          <SelectTrigger className="h-8 w-36 bg-white text-xs">
+                            <SelectValue placeholder="Assign Admin…" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {assignees.map((a) => (
+                              <SelectItem key={a.id} value={a.id}>
+                                {a.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </TableCell>
-
-                      <TableCell className="px-4 py-3">
-                        <StatusTag status={t.status} />
-                      </TableCell>
-
-                      {queue === 'closed-revived' ? (
-                        <TableCell className="max-w-xs px-4 py-3">
-                          {t.resolutionReason && (
-                            <p className="line-clamp-1 text-slate-700">
-                              <span className="font-semibold">Closed:</span> {t.resolutionReason}
-                            </p>
-                          )}
-                          {t.reopeningReason && (
-                            <p className="mt-0.5 line-clamp-1 text-purple-800">
-                              <span className="font-semibold">Reopened:</span> {t.reopeningReason}
-                            </p>
-                          )}
-                          <p className="mt-0.5 text-[11px] text-slate-400">
-                            Closed by {t.closedByName ?? 'Admin'} · Owner:{' '}
-                            {t.assignedAdminName ?? 'Unassigned'}
-                          </p>
-                        </TableCell>
-                      ) : (
-                        <TableCell className="px-4 py-3">
-                          {t.assignedAdminName ? (
-                            <div className="flex items-center gap-2">
-                              <AvatarMonogram
-                                name={t.assignedAdminName}
-                                size="sm"
-                                tone="accent"
-                              />
-                              <span className="font-medium text-slate-900">
-                                {t.assignedAdminName}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-                              Unassigned
-                            </span>
-                          )}
-                        </TableCell>
-                      )}
-
-                      <TableCell className="px-4 py-3 font-mono text-[11px] text-slate-500 tabular-nums">
-                        <div>{t.updatedAt}</div>
-                        <div className="text-[10px] text-slate-400">
-                          Created {t.createdAt}
-                        </div>
-                      </TableCell>
-
-                      {isSuperAdmin && queue === 'unassigned' && (
-                        <TableCell className="px-4 py-3 text-right">
-                          <Select
-                            value=""
-                            onValueChange={(val) => {
-                              if (val) void handleQuickAssignSingle(t.id, val);
-                            }}
-                          >
-                            <SelectTrigger className="h-8 w-36 bg-white text-xs">
-                              <SelectValue placeholder="Assign Admin…" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {assignees.map((a) => (
-                                <SelectItem key={a.id} value={a.id}>
-                                  {a.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                      )}
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
+                    )}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
         )}
 
         <Pagination
