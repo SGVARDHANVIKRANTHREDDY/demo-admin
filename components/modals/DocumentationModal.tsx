@@ -36,11 +36,6 @@ export function DocumentationModal() {
       body: 'Manage inbox threads, send targeted or institutional bulk emails, upload files for external bulk mail, inspect audit trails, and manage institution defaults and 2FA policies.',
       action: { label: 'Open Email Management', path: '/email' },
     },
-    {
-      title: '05. Ticket Management & Support Operations',
-      body: 'Track linked Project Review tickets, Student Support issues, Team Requests, and phone-logged requests across six queues with role-based assignment, private internal notes, and full closure/reopening audit trails.',
-      action: { label: 'Open Ticket Management', path: '/tickets' },
-    },
   ];
 
   return (

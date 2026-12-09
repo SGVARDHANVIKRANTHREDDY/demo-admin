@@ -107,13 +107,13 @@
   --bx-surface-tint: #fff7f8;
 }
 
-[data-page="tickets"] {
-  --bx-accent: #0369a1;
-  --bx-accent-hover: #075985;
-  --bx-accent-soft: #e0f2fe;
-  --bx-accent-soft-text: #075985;
-  --bx-accent-border: #bae6fd;
-  --bx-surface-tint: #f0f9ff;
+[data-page="events"] {
+  --bx-accent: #a21caf;
+  --bx-accent-hover: #86198f;
+  --bx-accent-soft: #fdf4ff;
+  --bx-accent-soft-text: #701a75;
+  --bx-accent-border: #f0abfc;
+  --bx-surface-tint: #fefaff;
 }
 
 [data-page="settings"] {
@@ -182,16 +182,6 @@
 }
 .bx-accent-outline-btn:hover {
   background-color: var(--bx-accent-soft);
-}
-
-.bx-no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-.bx-no-scrollbar::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

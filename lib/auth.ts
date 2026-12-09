@@ -1,147 +1,97 @@
+import crypto from 'node:crypto';
 import type { NextRequest, NextResponse } from 'next/server';
-import {
-  hashPassword,
-  type SessionPayload,
-  signSessionToken,
-  verifyPassword,
-  verifySessionToken,
-} from '@/lib/auth-crypto';
-import { getDb, type StoredUserRow } from '@/lib/db';
-import type { RoleId, UserAccount } from '@/types/buildx';
 
-export { hashPassword, signSessionToken, verifyPassword, verifySessionToken };
-export type { SessionPayload };
+const SESSION_COOKIE_NAME = 'buildx_session';
 
-export const SESSION_COOKIE_NAME = 'buildx_session';
-
-function mapUserRow(row: Record<string, unknown>): StoredUserRow {
-  return {
-    id: String(row.id),
-    name: String(row.name),
-    email: String(row.email),
-    role: row.role as RoleId,
-    title: row.title ? String(row.title) : undefined,
-    departmentCode: row.department_code ? String(row.department_code) : undefined,
-    departmentScopes: row.department_scopes_json
-      ? (JSON.parse(String(row.department_scopes_json)) as string[])
-      : undefined,
-    studentId: row.student_id ? String(row.student_id) : undefined,
-    active: Boolean(row.active),
-    hasPassword: Boolean(row.password_hash),
-    passwordHash: row.password_hash ? String(row.password_hash) : null,
-    passwordSalt: row.password_salt ? String(row.password_salt) : null,
-    createdAt: String(row.created_at),
-  };
-}
-
-export function stripUserSecrets(row: StoredUserRow): UserAccount {
-  return {
-    id: row.id,
-    name: row.name,
-    email: row.email,
-    role: row.role,
-    title: row.title,
-    departmentCode: row.departmentCode,
-    departmentScopes: row.departmentScopes,
-    studentId: row.studentId,
-    active: row.active,
-    hasPassword: Boolean(row.passwordHash),
-    createdAt: row.createdAt,
-  };
-}
-
-export function getUserRecordById(id: string): StoredUserRow | null {
-  const db = getDb();
-  const normalized = id === 'surya' ? 'usr-super-1' : id;
-  const row = db
-    .prepare('SELECT * FROM users WHERE id = ?')
-    .get(normalized) as Record<string, unknown> | undefined;
-  return row ? mapUserRow(row) : null;
-}
-
-export function getUserRecordByIdentifier(identifier: string): StoredUserRow | null {
-  const db = getDb();
-  const clean = identifier.trim().toLowerCase();
-  if (!clean) return null;
-  const row = db
-    .prepare(
-      'SELECT * FROM users WHERE lower(email) = ? OR lower(id) = ? OR lower(student_id) = ?',
-    )
-    .get(clean, clean, clean) as Record<string, unknown> | undefined;
-  return row ? mapUserRow(row) : null;
-}
-
-export function listActiveAssignees(): UserAccount[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      "SELECT * FROM users WHERE active = 1 AND role IN ('admin', 'super_admin') ORDER BY CASE role WHEN 'super_admin' THEN 0 ELSE 1 END, name ASC",
-    )
-    .all() as Array<Record<string, unknown>>;
-  return rows.map((r) => stripUserSecrets(mapUserRow(r)));
-}
-
-export function listAllUsersPublic(): UserAccount[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      "SELECT * FROM users ORDER BY CASE role WHEN 'super_admin' THEN 0 WHEN 'admin' THEN 1 WHEN 'principal' THEN 2 WHEN 'hod' THEN 3 ELSE 4 END, name ASC",
-    )
-    .all() as Array<Record<string, unknown>>;
-  return rows.map((r) => stripUserSecrets(mapUserRow(r)));
-}
-
-export function resolveSessionFromToken(token: string | undefined): {
+interface SessionPayload {
+  sub: string;
   signedOut: boolean;
-  user: UserAccount | null;
-} {
-  if (token) {
-    const payload = verifySessionToken(token);
-    if (!payload || payload.signedOut) {
-      return { signedOut: true, user: null };
-    }
-    const found = getUserRecordById(payload.sub);
-    if (!found || !found.active) {
-      return { signedOut: true, user: null };
-    }
-    return { signedOut: false, user: stripUserSecrets(found) };
-  }
-
-  // No session cookie present
-  if (process.env.BUILDX_REQUIRE_LOGIN === 'true') {
-    return { signedOut: true, user: null };
-  }
-
-  const defaultSuperAdmin = getUserRecordById('usr-super-1');
-  if (!defaultSuperAdmin || !defaultSuperAdmin.active) {
-    return { signedOut: true, user: null };
-  }
-
-  // Once an admin password has been set, require explicit sign-in
-  if (defaultSuperAdmin.passwordHash) {
-    return { signedOut: true, user: null };
-  }
-
-  return { signedOut: false, user: stripUserSecrets(defaultSuperAdmin) };
+  iat: number;
 }
 
-export function readSessionFromRequest(req: NextRequest): {
-  signedOut: boolean;
-  user: UserAccount | null;
-} {
+const globalForAuth = globalThis as unknown as {
+  __buildxSessionSecret?: string;
+};
+
+function getSessionSecret(): string {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
+    return process.env.SESSION_SECRET.trim();
+  }
+  if (!globalForAuth.__buildxSessionSecret) {
+    globalForAuth.__buildxSessionSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return globalForAuth.__buildxSessionSecret;
+}
+
+export function hashPassword(password: string): { salt: string; hash: string } {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+export function verifyPassword(password: string, salt: string, storedHash: string): boolean {
+  if (!password || !salt || !storedHash) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const storedBuf = Buffer.from(storedHash, 'hex');
+    if (derived.length !== storedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, storedBuf);
+  } catch {
+    return false;
+  }
+}
+
+export function signSessionToken(payload: SessionPayload): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifySessionToken(token: string | undefined): SessionPayload | null {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  try {
+    const sigBuf = Buffer.from(sig, 'utf8');
+    const expBuf = Buffer.from(expectedSig, 'utf8');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+    const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
+    if (typeof decoded.signedOut !== 'boolean' || typeof decoded.sub !== 'string') {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+export function readSessionFromRequest(req: NextRequest): { signedOut: boolean } {
   const cookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-  return resolveSessionFromToken(cookie);
+  const payload = verifySessionToken(cookie);
+  if (!payload) {
+    return { signedOut: false };
+  }
+  return { signedOut: payload.signedOut };
 }
 
 export function attachSessionCookie(
   res: NextResponse,
   signedOut: boolean,
   req?: NextRequest,
-  user?: { id: string; role: RoleId },
 ): void {
   const token = signSessionToken({
-    sub: user?.id ?? 'usr-super-1',
-    role: user?.role ?? 'super_admin',
+    sub: 'surya',
     signedOut,
     iat: Date.now(),
   });

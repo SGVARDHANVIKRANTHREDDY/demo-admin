@@ -4,10 +4,14 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   CalendarClock,
+  ChevronRight,
   Download,
   Eye,
+  FolderKanban,
+  History,
   RotateCcw,
   Search,
+  Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -39,9 +43,13 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBuildX } from '@/context/BuildXContext';
 import type { AuditActionType, AuditLogEntry, AuditLogScope } from '@/types/buildx';
 import {
+  type AuditLogFilterOptions,
+  type AuditSelectedEntity,
   type AuditTimelinePreset,
   countAuditLogScopes,
   filterAuditLogs,
+  filterAuditLogsForEntity,
+  groupAuditSearchEntities,
 } from '@/lib/analytics';
 import { AvatarMonogram, EmptyState, Pagination, StatusTag } from '@/components/common/UiPrimitives';
 
@@ -60,12 +68,9 @@ const ACTION_OPTIONS: ('all' | AuditActionType)[] = [
   'Settings Updated',
   'Email Sent',
   'Access & Roles',
-  'Ticket Created',
-  'Ticket Assigned',
-  'Ticket Updated',
-  'Ticket Resolved',
-  'Ticket Closed',
-  'Ticket Reopened',
+  'Event Created',
+  'Event Updated',
+  'Event Deleted',
 ];
 
 function formatScopeLabel(scope: AuditLogScope): string {
@@ -90,27 +95,26 @@ export function AuditLogsPage() {
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [page, setPage] = useState(1);
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null);
+  const [selectedEntity, setSelectedEntity] = useState<AuditSelectedEntity | null>(null);
 
   const scopeCounts = useMemo(() => countAuditLogScopes(state.auditLogs), [state.auditLogs]);
 
-  const filtered = useMemo(
-    () =>
-      filterAuditLogs(state.auditLogs, {
-        scope: scopeTab,
-        leadershipRole,
-        query,
-        action: actionFilter,
-        projectId,
-        departmentCode,
-        timelinePreset,
-        fromDate,
-        fromTime,
-        toDate,
-        toTime,
-        sortOrder,
-      }),
+  const filterOpts: AuditLogFilterOptions = useMemo(
+    () => ({
+      scope: scopeTab,
+      leadershipRole,
+      query,
+      action: actionFilter,
+      projectId,
+      departmentCode,
+      timelinePreset,
+      fromDate,
+      fromTime,
+      toDate,
+      toTime,
+      sortOrder,
+    }),
     [
-      state.auditLogs,
       scopeTab,
       leadershipRole,
       query,
@@ -124,6 +128,26 @@ export function AuditLogsPage() {
       toTime,
       sortOrder,
     ],
+  );
+
+  const isSearchSummaryMode = Boolean(query.trim());
+
+  const matchedEntities = useMemo(
+    () => (isSearchSummaryMode ? groupAuditSearchEntities(state.auditLogs, filterOpts) : []),
+    [isSearchSummaryMode, state.auditLogs, filterOpts],
+  );
+
+  const entityLogs = useMemo(
+    () =>
+      selectedEntity
+        ? filterAuditLogsForEntity(state.auditLogs, selectedEntity, filterOpts)
+        : [],
+    [selectedEntity, state.auditLogs, filterOpts],
+  );
+
+  const filtered = useMemo(
+    () => filterAuditLogs(state.auditLogs, filterOpts),
+    [state.auditLogs, filterOpts],
   );
 
   const hasActiveFilters = Boolean(
@@ -143,6 +167,7 @@ export function AuditLogsPage() {
   const resetAllFilters = () => {
     setLeadershipRole('all');
     setQuery('');
+    setSelectedEntity(null);
     setActionFilter('all');
     setProjectId('all');
     setDepartmentCode('all');
@@ -155,7 +180,7 @@ export function AuditLogsPage() {
     setPage(1);
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = (entityOverride?: AuditSelectedEntity | null) => {
     const params = new URLSearchParams({
       scope: scopeTab,
       leadershipRole,
@@ -170,17 +195,29 @@ export function AuditLogsPage() {
       toTime,
       sortOrder,
     });
+    if (entityOverride) {
+      params.set('entityKind', entityOverride.kind);
+      params.set('entityKey', entityOverride.key);
+    }
     const a = document.createElement('a');
     a.href = `/api/logs/export?${params.toString()}`;
-    a.download = `buildx-audit-logs-${scopeTab}.csv`;
+    a.download = entityOverride
+      ? `buildx-audit-logs-${entityOverride.key.replace(/[^a-z0-9]+/gi, '-')}.csv`
+      : `buildx-audit-logs-${scopeTab}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    showToast(`Exported ${filtered.length} audit log record(s) to CSV.`);
+    const count = entityOverride ? entityLogs.length : filtered.length;
+    showToast(`Exported ${count} audit log record(s) to CSV.`);
   };
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const totalItemsCount = isSearchSummaryMode ? matchedEntities.length : filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalItemsCount / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
+  const paginatedSummary = matchedEntities.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
+  );
   const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const selectedProjectLabel =
@@ -217,7 +254,7 @@ export function AuditLogsPage() {
             )}
             <Button
               type="button"
-              onClick={handleExportCsv}
+              onClick={() => handleExportCsv()}
               disabled={filtered.length === 0}
               className="gap-1.5 text-xs"
             >
@@ -368,9 +405,10 @@ export function AuditLogsPage() {
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
+                  setSelectedEntity(null);
                   setPage(1);
                 }}
-                placeholder="Search project, actor, reason, or log ID"
+                placeholder="Search person name (e.g. Surya), project, or keyword"
                 className="h-9 bg-slate-50/70 pl-9 text-xs"
               />
             </div>
@@ -602,7 +640,127 @@ export function AuditLogsPage() {
           </div>
         </div>
 
-        {paginated.length === 0 ? (
+        {isSearchSummaryMode && (
+          <div className="flex flex-col gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2 text-xs text-slate-600">
+              <Users className="h-3.5 w-3.5 shrink-0 text-[var(--bx-accent)]" />
+              <span>
+                Matched people &amp; projects for{' '}
+                <strong className="font-semibold text-slate-900">&ldquo;{query.trim()}&rdquo;</strong>
+                {' '}— showing each match once with its latest action. Click any name to view full history.
+              </span>
+            </div>
+            <span className="shrink-0 text-xs font-semibold text-slate-700 tabular-nums">
+              {matchedEntities.length} {matchedEntities.length === 1 ? 'match' : 'matches'}
+            </span>
+          </div>
+        )}
+
+        {isSearchSummaryMode ? (
+          paginatedSummary.length === 0 ? (
+            <EmptyState
+              title="No matched people, projects, or audit events"
+              description="Try another name, project code, or adjust the role section, timeline window, or date filters."
+              actionLabel="Reset all filters"
+              onAction={resetAllFilters}
+            />
+          ) : (
+            <Table className="text-xs">
+              <TableHeader>
+                <TableRow className="bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
+                  <TableHead className="px-4">Name / Matched Entity</TableHead>
+                  <TableHead className="px-4">Last Action</TableHead>
+                  <TableHead className="px-4">Last Timestamp</TableHead>
+                  <TableHead className="px-4">Total History</TableHead>
+                  <TableHead className="px-4 text-right">Audit Trail</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {paginatedSummary.map((item) => {
+                  const avatarTone =
+                    item.scope === 'student'
+                      ? 'indigo'
+                      : item.scope === 'admin'
+                        ? 'amber'
+                        : 'emerald';
+                  const openEntity = () => {
+                    setSelectedEntity({
+                      kind: item.kind,
+                      key: item.key,
+                      label: item.label,
+                    });
+                  };
+                  return (
+                    <TableRow key={`${item.kind}:${item.key}`} className="hover:bg-slate-50/70">
+                      <TableCell className="px-4 py-3.5 align-top">
+                        <div className="flex items-center gap-2.5">
+                          {item.kind === 'person' ? (
+                            <AvatarMonogram name={item.label} tone={avatarTone} size="sm" />
+                          ) : (
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--bx-accent-soft)] text-[var(--bx-accent-soft-text)]">
+                              <FolderKanban className="h-3.5 w-3.5" />
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={openEntity}
+                              className="text-left font-semibold text-slate-900 hover:text-[var(--bx-accent-soft-text)] hover:underline cursor-pointer"
+                            >
+                              {item.label}
+                            </button>
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {item.secondaryLabel}
+                            </p>
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell className="px-4 py-3.5 align-top max-w-[380px]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusTag status={item.lastLog.action} />
+                          {item.kind === 'project' && (
+                            <span className="text-[11px] text-slate-500">
+                              by {item.lastLog.actor}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1.5 text-slate-700 leading-relaxed">
+                          {item.lastLog.summary}
+                        </p>
+                      </TableCell>
+                      <TableCell className="px-4 py-3.5 align-top whitespace-nowrap">
+                        <p className="font-mono text-xs font-medium text-slate-900 tabular-nums">
+                          {item.lastLog.timestamp}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                          {item.lastLog.id}
+                        </p>
+                      </TableCell>
+                      <TableCell className="px-4 py-3.5 align-top whitespace-nowrap">
+                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 tabular-nums">
+                          {item.totalEvents} {item.totalEvents === 1 ? 'log' : 'logs'}
+                        </span>
+                      </TableCell>
+                      <TableCell className="px-4 py-3.5 align-top text-right">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label={`View all logs for ${item.label}`}
+                          onClick={openEntity}
+                          className="gap-1.5 text-xs whitespace-nowrap"
+                        >
+                          View all logs
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )
+        ) : paginated.length === 0 ? (
           <EmptyState
             title="No audit events match your filters"
             description="Adjust the role section, timeline window, date or time range, or search query to inspect matching events."
@@ -643,7 +801,20 @@ export function AuditLogsPage() {
                       <div className="flex items-center gap-2.5">
                         <AvatarMonogram name={entry.actor} tone={avatarTone} size="sm" />
                         <div className="min-w-0">
-                          <p className="font-semibold text-slate-900">{entry.actor}</p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedEntity({
+                                kind: 'person',
+                                key: entry.actor.trim().toLowerCase(),
+                                label: entry.actor,
+                              });
+                            }}
+                            title={`View all audit logs for ${entry.actor}`}
+                            className="text-left font-semibold text-slate-900 hover:text-[var(--bx-accent-soft-text)] hover:underline cursor-pointer"
+                          >
+                            {entry.actor}
+                          </button>
                           <p className="mt-0.5 text-[11px] text-slate-500 whitespace-nowrap">
                             <span>{entry.actorRole}</span>
                             <span aria-hidden="true"> · </span>
@@ -728,9 +899,9 @@ export function AuditLogsPage() {
         <Pagination
           page={safePage}
           totalPages={totalPages}
-          totalItems={filtered.length}
+          totalItems={totalItemsCount}
           pageSize={PAGE_SIZE}
-          itemLabel="audit events"
+          itemLabel={isSearchSummaryMode ? 'matched people & projects' : 'audit events'}
           onPageChange={setPage}
         />
       </Card>
@@ -835,6 +1006,162 @@ export function AuditLogsPage() {
                   type="button"
                   variant="outline"
                   onClick={() => setSelectedLog(null)}
+                  className="text-xs"
+                >
+                  Close
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(selectedEntity)}
+        onOpenChange={(open) => !open && setSelectedEntity(null)}
+      >
+        <DialogContent className="sm:max-w-4xl max-h-[85vh] flex flex-col">
+          {selectedEntity && (
+            <>
+              <DialogHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3">
+                  {selectedEntity.kind === 'person' ? (
+                    <AvatarMonogram name={selectedEntity.label} tone="indigo" size="md" />
+                  ) : (
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bx-accent-soft)] text-[var(--bx-accent-soft-text)]">
+                      <FolderKanban className="h-4 w-4" />
+                    </span>
+                  )}
+                  <div>
+                    <DialogTitle className="flex flex-wrap items-center gap-2">
+                      <span>{selectedEntity.label}</span>
+                      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 tabular-nums">
+                        <History className="h-3 w-3 text-[var(--bx-accent)]" />
+                        {entityLogs.length} {entityLogs.length === 1 ? 'audit event' : 'audit events'}
+                      </span>
+                    </DialogTitle>
+                    <DialogDescription>
+                      {selectedEntity.kind === 'person'
+                        ? `Complete audit trail and history related to ${selectedEntity.label}.`
+                        : `Complete audit trail and history for ${selectedEntity.label}.`}
+                    </DialogDescription>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleExportCsv(selectedEntity)}
+                  disabled={entityLogs.length === 0}
+                  className="gap-1.5 self-start text-xs whitespace-nowrap sm:self-auto"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export CSV
+                </Button>
+              </DialogHeader>
+
+              <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-slate-200">
+                {entityLogs.length === 0 ? (
+                  <EmptyState
+                    title="No audit events match your current filters"
+                    description="Adjust the active date, role section, or action filters to view events for this selection."
+                  />
+                ) : (
+                  <Table className="text-xs">
+                    <TableHeader>
+                      <TableRow className="bg-slate-50/90 text-xs font-semibold text-slate-600 hover:bg-slate-50/90">
+                        <TableHead className="px-4">Timestamp</TableHead>
+                        <TableHead className="px-4">Actor &amp; Role</TableHead>
+                        <TableHead className="px-4">Action</TableHead>
+                        <TableHead className="px-4">Project / Target</TableHead>
+                        <TableHead className="px-4">Details &amp; Reason</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {entityLogs.map((entry) => (
+                        <TableRow key={entry.id}>
+                          <TableCell className="px-4 py-3 align-top whitespace-nowrap">
+                            <p className="font-mono text-xs font-medium text-slate-900 tabular-nums">
+                              {entry.timestamp}
+                            </p>
+                            <p className="mt-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                              {entry.id}
+                            </p>
+                          </TableCell>
+                          <TableCell className="px-4 py-3 align-top whitespace-nowrap">
+                            <p className="font-semibold text-slate-900">{entry.actor}</p>
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {entry.actorRole} · {formatScopeLabel(entry.scope)}
+                            </p>
+                          </TableCell>
+                          <TableCell className="px-4 py-3 align-top whitespace-nowrap">
+                            <StatusTag status={entry.action} />
+                            {entry.previousStatus && entry.newStatus && (
+                              <p className="mt-1 text-[11px] text-slate-500">
+                                {entry.previousStatus} → {entry.newStatus}
+                              </p>
+                            )}
+                          </TableCell>
+                          <TableCell className="px-4 py-3 align-top max-w-[200px]">
+                            {entry.projectId && entry.projectTitle ? (
+                              <div>
+                                <a
+                                  href={`/projects/${entry.projectId}`}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    const target = `/projects/${entry.projectId}`;
+                                    setSelectedEntity(null);
+                                    navigate(target);
+                                  }}
+                                  className="inline-flex items-start gap-1 font-semibold text-slate-900 hover:text-[var(--bx-accent-soft-text)] hover:underline"
+                                >
+                                  <span>{entry.projectTitle}</span>
+                                  <ArrowUpRight className="mt-0.5 h-3 w-3 shrink-0" />
+                                </a>
+                                <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                                  {entry.projectCode}
+                                  {entry.departmentCode ? ` · ${entry.departmentCode}` : ''}
+                                </p>
+                              </div>
+                            ) : (
+                              <div>
+                                <p className="font-medium text-slate-900">
+                                  {entry.affectedEntity ?? 'Platform Operation'}
+                                </p>
+                                {entry.departmentCode && (
+                                  <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                                    {entry.departmentCode}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell className="px-4 py-3 align-top max-w-[300px]">
+                            <p className="text-slate-700 leading-relaxed">{entry.summary}</p>
+                            {entry.reasonOrNote && (
+                              <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                                Note: {entry.reasonOrNote}
+                              </p>
+                            )}
+                            {typeof entry.recipientsNotified === 'number' &&
+                              entry.recipientsNotified > 0 && (
+                                <p className="mt-1 text-[11px] font-medium text-[var(--bx-accent-soft-text)] tabular-nums">
+                                  Email sent to {entry.recipientsNotified} recipient(s)
+                                </p>
+                              )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </div>
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSelectedEntity(null)}
                   className="text-xs"
                 >
                   Close

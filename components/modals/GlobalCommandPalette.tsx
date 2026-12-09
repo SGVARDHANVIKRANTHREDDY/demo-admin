@@ -3,6 +3,7 @@
 import React from 'react';
 import {
   Building2,
+  CalendarRange,
   FileCheck2,
   GraduationCap,
   LayoutDashboard,
@@ -28,10 +29,10 @@ export function GlobalCommandPalette() {
     { id: 'm-dep', label: 'Departments & HODs', meta: 'Academic structure', path: '/departments' },
     { id: 'm-pri', label: 'Principal Accounts', meta: 'Institutional heads', path: '/principals' },
     { id: 'm-pro', label: 'Project Approvals', meta: 'Submission review queue', path: '/projects' },
+    { id: 'm-evt', label: 'Event Management', meta: 'Clubs, schedules & banners', path: '/events' },
     { id: 'm-rep', label: 'Reports & Analytics', meta: 'Exports & metrics', path: '/reports' },
     { id: 'm-log', label: 'Audit Logs', meta: 'Approvals, student & admin activity', path: '/logs' },
     { id: 'm-eml', label: 'Email Management', meta: 'Mailbox, bulk & external file mail', path: '/email' },
-    { id: 'm-tkt', label: 'Ticket Management', meta: 'All tickets, unassigned, project reviews & support', path: '/tickets' },
     { id: 'm-set', label: 'Platform Settings', meta: 'General, notifications & security', path: '/settings' },
   ];
 
@@ -77,6 +78,22 @@ export function GlobalCommandPalette() {
                 <span className="truncate font-medium">{p.title}</span>
                 <span className="ml-auto shrink-0 text-xs text-slate-400">
                   {p.code} · {p.status}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+          <CommandSeparator />
+          <CommandGroup heading="Campus Events">
+            {(state.events ?? []).map((evt) => (
+              <CommandItem
+                key={evt.id}
+                value={`${evt.title} ${evt.hostingClub} ${evt.collaboratingClubs.join(' ')} ${evt.departmentCode} ${evt.status}`}
+                onSelect={() => handleSelect('/events')}
+              >
+                <CalendarRange className="h-4 w-4 text-slate-500" />
+                <span className="truncate font-medium">{evt.title}</span>
+                <span className="ml-auto shrink-0 text-xs text-slate-400">
+                  {evt.departmentCode} · {evt.status}
                 </span>
               </CommandItem>
             ))}

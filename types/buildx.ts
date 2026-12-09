@@ -20,19 +20,6 @@ export const PERMISSION_SCOPES = [
   'email:broadcast',
   'crm:write',
   'tickets:write',
-  'tickets:read_all',
-  'tickets:read_assigned',
-  'tickets:read_department',
-  'tickets:read_own',
-  'tickets:create',
-  'tickets:assign',
-  'tickets:reply',
-  'tickets:internal_note',
-  'tickets:resolve',
-  'tickets:close',
-  'tickets:reopen',
-  'tickets:manage',
-  'tickets:review_project',
   'roles:write',
   'audit:read',
   'feature_flags:write',
@@ -239,12 +226,9 @@ export type AuditActionType =
   | 'Settings Updated'
   | 'Email Sent'
   | 'Access & Roles'
-  | 'Ticket Created'
-  | 'Ticket Assigned'
-  | 'Ticket Updated'
-  | 'Ticket Resolved'
-  | 'Ticket Closed'
-  | 'Ticket Reopened';
+  | 'Event Created'
+  | 'Event Updated'
+  | 'Event Deleted';
 
 export interface AuditLogEntry {
   id: string;
@@ -316,264 +300,37 @@ export interface EmailTemplate {
   createdBy: string;
 }
 
-export interface UserAccount {
+export type CampusEventStatus = 'Draft' | 'Published';
+export type CampusEventLifecycle = 'Draft' | 'Upcoming' | 'Ongoing' | 'Completed';
+
+export interface EventFacilitator {
   id: string;
   name: string;
-  email: string;
-  role: RoleId;
-  title?: string;
-  departmentCode?: string;
-  departmentScopes?: string[];
-  studentId?: string;
-  active: boolean;
-  hasPassword?: boolean;
-  createdAt: string;
+  role: string;
+  departmentCode: string;
+  email?: string;
 }
 
-export type TicketType =
-  | 'Project Review'
-  | 'Student Support'
-  | 'Team Request';
-
-export type TicketSource =
-  | 'Student Portal'
-  | 'Project Upload'
-  | 'Phone'
-  | 'Admin Created'
-  | 'System Generated'
-  | 'Team Request'
-  | 'Other';
-
-export type TicketPriority = 'Low' | 'Normal' | 'High' | 'Urgent';
-
-export type TicketStatus =
-  | 'New'
-  | 'Assigned'
-  | 'In Progress'
-  | 'Waiting for Student'
-  | 'Resolved'
-  | 'Closed'
-  | 'Reopened';
-
-export type TicketCategory =
-  | 'Project Submission'
-  | 'Project Revision'
-  | 'Login Problems'
-  | 'Registration Problems'
-  | 'Project Upload Failures'
-  | 'File Upload Errors'
-  | 'Website Errors'
-  | 'Technical Problems'
-  | 'Profile Problems'
-  | 'Incorrect Project Information'
-  | 'Approval Questions'
-  | 'Team Member Addition'
-  | 'Team Member Removal'
-  | 'Team Information Change'
-  | 'Team Corrections'
-  | 'Team Assistance'
-  | 'Other';
-
-export type TeamRequestType =
-  | 'Add Member'
-  | 'Remove Member'
-  | 'Update Team Info'
-  | 'Team Correction'
-  | 'Team Assistance'
-  | 'Other';
-
-export type TicketResolutionType =
-  | 'Approved'
-  | 'Rejected'
-  | 'Fixed'
-  | 'Answered'
-  | 'Team Updated'
-  | 'Duplicate'
-  | 'No Action Needed'
-  | 'Other';
-
-export type TicketQueueTab =
-  | 'all'
-  | 'unassigned'
-  | 'project-reviews'
-  | 'student-support'
-  | 'team-requests'
-  | 'closed-revived';
-
-export interface TicketTeamDetails {
-  requestType: TeamRequestType;
-  targetMemberName?: string;
-  targetMemberStudentId?: string;
-  targetMemberEmail?: string;
-  targetMemberRole?: string;
-  requestedChanges?: string;
-}
-
-export interface TicketRecord {
+export interface CampusEvent {
   id: string;
-  ticketNumber: string;
   title: string;
+  category: string;
   description: string;
-  category: TicketCategory;
-  ticketType: TicketType;
-  source: TicketSource;
-  status: TicketStatus;
-  priority: TicketPriority;
-  // Requester
-  requesterId?: string;
-  requesterName: string;
-  requesterEmail: string;
-  requesterRole: AuditActorRole;
-  studentId?: string;
-  departmentCode?: string;
-  contactInfo?: string;
-  // Project relationship
-  projectId?: string;
-  projectCode?: string;
-  projectTitle?: string;
-  projectRevisionCount?: number;
-  // Team request metadata
-  teamDetails?: TicketTeamDetails;
-  // Management & assignment
-  assignedAdminId?: string;
-  assignedAdminName?: string;
-  assignedAdminEmail?: string;
-  assignedById?: string;
-  assignedByName?: string;
-  assignedAt?: string;
-  departmentScope?: string;
-  dueAt?: string;
-  slaLabel?: string;
-  escalated?: boolean;
-  escalatedAt?: string;
-  // Resolution & Closure & Reopening
-  resolutionType?: TicketResolutionType;
-  resolutionReason?: string;
-  resolvedById?: string;
-  resolvedByName?: string;
-  resolvedAt?: string;
-  closedById?: string;
-  closedByName?: string;
-  closedAt?: string;
-  reopeningReason?: string;
-  reopenedById?: string;
-  reopenedByName?: string;
-  reopenedAt?: string;
-  // Audit timestamps
-  createdById?: string;
-  createdByName?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface TicketMessage {
-  id: string;
-  ticketId: string;
-  authorId?: string;
-  authorName: string;
-  authorRole: AuditActorRole;
-  visibility: 'public' | 'internal';
-  messageType: 'reply' | 'internal_note' | 'info_request' | 'system';
-  body: string;
-  createdAt: string;
-}
-
-export interface TicketAttachment {
-  id: string;
-  ticketId: string;
-  messageId?: string;
-  fileName: string;
-  mimeType: string;
-  sizeBytes: number;
-  uploadedById?: string;
-  uploadedByName: string;
-  uploadedByRole: AuditActorRole;
-  visibility: 'public' | 'internal';
-  createdAt: string;
-}
-
-export interface TicketActivity {
-  id: string;
-  ticketId: string;
-  actorId?: string;
-  actorName: string;
-  actorRole: AuditActorRole;
-  action: string;
-  previousValue?: string;
-  newValue?: string;
-  reasonOrNote?: string;
-  createdAt: string;
-}
-
-export interface TicketAssignmentRecord {
-  id: string;
-  ticketId: string;
-  previousAssigneeId?: string;
-  previousAssigneeName?: string;
-  newAssigneeId?: string;
-  newAssigneeName?: string;
-  assignedById?: string;
-  assignedByName: string;
-  note?: string;
-  createdAt: string;
-}
-
-export interface TicketEmailDelivery {
-  id: string;
-  ticketId: string;
-  eventType: string;
-  recipients: string[];
-  subject: string;
-  deliveryMode: 'smtp' | 'server_queue' | 'failed';
-  status: 'sent' | 'queued' | 'failed';
-  errorMessage?: string;
-  retryCount: number;
-  createdAt: string;
-  lastAttemptAt: string;
-}
-
-export interface TicketDetailBundle {
-  ticket: TicketRecord;
-  messages: TicketMessage[];
-  attachments: TicketAttachment[];
-  activities: TicketActivity[];
-  assignmentHistory: TicketAssignmentRecord[];
-  emailDeliveries: TicketEmailDelivery[];
-  linkedProject?: ProjectSubmission | null;
-  permissions: {
-    canEdit: boolean;
-    canAssign: boolean;
-    canReply: boolean;
-    canInternalNote: boolean;
-    canResolve: boolean;
-    canClose: boolean;
-    canReopen: boolean;
-    canEscalate: boolean;
-    canReviewProject: boolean;
-    isReadOnlyClosedByOtherAdmin: boolean;
-  };
-}
-
-export interface TicketSummaryStats {
-  total: number;
-  newCount: number;
-  unassigned: number;
-  assigned: number;
-  inProgress: number;
-  waitingForStudent: number;
-  resolved: number;
-  closed: number;
-  reopened: number;
-  projectReviews: number;
-  studentSupport: number;
-  teamRequests: number;
-}
-
-export interface StorageHealthInfo {
-  engine: 'sqlite';
-  dbPath: string;
-  isDurable: boolean;
-  warning?: string;
+  departmentCode: string;
+  hostingClub: string;
+  collaboratingClubs: string[];
+  facilitators: EventFacilitator[];
+  venue: string;
+  capacity: number;
+  startAt: string; // YYYY-MM-DD HH:mm
+  endAt: string; // YYYY-MM-DD HH:mm
+  status: CampusEventStatus;
+  bannerImageId?: string;
+  bannerImageUrl?: string;
+  bannerFileName?: string;
+  createdBy: string;
+  createdAt: string; // YYYY-MM-DD HH:mm
+  updatedAt: string; // YYYY-MM-DD HH:mm
 }
 
 export interface BuildXState {
@@ -581,6 +338,7 @@ export interface BuildXState {
   departments: Department[];
   principals: Principal[];
   projects: ProjectSubmission[];
+  events: CampusEvent[];
   roles: RoleDefinition[];
   settings: PlatformSettings;
   activities: ActivityItem[];
@@ -593,7 +351,4 @@ export interface BuildXState {
   activeRolePreview: RoleId;
   passwordLastUpdated?: string;
   hasCustomPassword?: boolean;
-  currentUser?: UserAccount;
-  ticketStats?: TicketSummaryStats;
-  storageHealth?: StorageHealthInfo;
 }

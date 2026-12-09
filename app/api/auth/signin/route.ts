@@ -8,35 +8,20 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json().catch(() => ({}))) as {
-      identifier?: string;
-      email?: string;
-      password?: string;
-    };
-    const identifier =
-      typeof body.identifier === 'string'
-        ? body.identifier
-        : typeof body.email === 'string'
-          ? body.email
-          : undefined;
-
+    const body = (await req.json().catch(() => ({}))) as { password?: string };
     const check = await verifySignInPassword(
       typeof body.password === 'string' ? body.password : undefined,
-      identifier,
     );
-    if (!check.ok || !check.user) {
+    if (!check.ok) {
       return NextResponse.json(
-        {
-          error: check.error ?? 'Authentication failed.',
-          requiresPassword: check.requiresPassword,
-        },
+        { error: check.error ?? 'Authentication failed.', requiresPassword: check.requiresPassword },
         { status: 401 },
       );
     }
 
-    const state = await getPublicBuildXState(check.user);
-    const res = NextResponse.json({ signedOut: false, state, user: check.user });
-    attachSessionCookie(res, false, req, { id: check.user.id, role: check.user.role });
+    const state = await getPublicBuildXState();
+    const res = NextResponse.json({ signedOut: false, state });
+    attachSessionCookie(res, false, req);
     return res;
   } catch {
     return NextResponse.json({ error: 'Invalid sign-in request.' }, { status: 400 });
