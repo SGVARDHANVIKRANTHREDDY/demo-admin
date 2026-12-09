@@ -189,6 +189,86 @@ const STATUS_STYLE_MAP: Record<string, { badge: string; dot: string }> = {
     badge: 'border-indigo-200/80 bg-indigo-50 text-indigo-700',
     dot: 'bg-indigo-500',
   },
+  Draft: {
+    badge: 'border-slate-200 bg-slate-100 text-slate-700',
+    dot: 'bg-slate-400',
+  },
+  Published: {
+    badge: 'border-blue-200/80 bg-blue-50 text-[#1d4ed8]',
+    dot: 'bg-[#1a73e8]',
+  },
+  Ongoing: {
+    badge: 'border-indigo-200/80 bg-indigo-50 text-indigo-700',
+    dot: 'bg-indigo-500',
+  },
+  Completed: {
+    badge: 'border-emerald-200/80 bg-emerald-50 text-emerald-700',
+    dot: 'bg-emerald-500',
+  },
+  Cancelled: {
+    badge: 'border-rose-200/80 bg-rose-50 text-rose-700',
+    dot: 'bg-rose-500',
+  },
+  Archived: {
+    badge: 'border-slate-200 bg-slate-100 text-slate-600',
+    dot: 'bg-slate-400',
+  },
+  Confirmed: {
+    badge: 'border-emerald-200/80 bg-emerald-50 text-emerald-700',
+    dot: 'bg-emerald-500',
+  },
+  'Pending Approval': {
+    badge: 'border-amber-200/80 bg-amber-50 text-amber-800',
+    dot: 'bg-amber-500',
+  },
+  Present: {
+    badge: 'border-emerald-200/80 bg-emerald-50 text-emerald-700',
+    dot: 'bg-emerald-500',
+  },
+  Absent: {
+    badge: 'border-rose-200/80 bg-rose-50 text-rose-700',
+    dot: 'bg-rose-500',
+  },
+  Unmarked: {
+    badge: 'border-slate-200 bg-slate-50 text-slate-600',
+    dot: 'bg-slate-400',
+  },
+  Overdue: {
+    badge: 'border-rose-200/80 bg-rose-50 text-rose-700',
+    dot: 'bg-rose-500',
+  },
+  Generated: {
+    badge: 'border-sky-200/80 bg-sky-50 text-sky-700',
+    dot: 'bg-sky-500',
+  },
+  Queued: {
+    badge: 'border-amber-200/80 bg-amber-50 text-amber-800',
+    dot: 'bg-amber-500',
+  },
+  Sending: {
+    badge: 'border-blue-200/80 bg-blue-50 text-[#1d4ed8]',
+    dot: 'bg-[#1a73e8]',
+  },
+  Delivered: {
+    badge: 'border-emerald-200/80 bg-emerald-50 text-emerald-700',
+    dot: 'bg-emerald-500',
+  },
+  Failed: {
+    badge: 'border-rose-200/80 bg-rose-50 text-rose-700',
+    dot: 'bg-rose-500',
+  },
+  'Resend Pending': {
+    badge: 'border-orange-200/80 bg-orange-50 text-orange-700',
+    dot: 'bg-orange-500',
+  },
+  Valid: {
+    badge: 'border-emerald-200/80 bg-emerald-50 text-emerald-700',
+    dot: 'bg-emerald-500',
+  },
+  Revoked: {
+    badge: 'border-rose-200/80 bg-rose-50 text-rose-700',
+    dot: 'bg-rose-500',
+  },
 };
 
 export function StatusTag({ status }: { status: string }) {

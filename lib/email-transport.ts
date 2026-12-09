@@ -87,6 +87,101 @@ export async function dispatchEmailsThroughRelay(
   }
 }
 
+export interface PersonalizedDispatchInputItem {
+  recipientEmail: string;
+  recipientName?: string;
+  subject: string;
+  text: string;
+  attachments?: RelayAttachmentPayload[];
+}
+
+export interface PersonalizedDispatchItemOutcome {
+  recipientEmail: string;
+  status: 'Sent' | 'Queued' | 'Failed';
+  error?: string;
+}
+
+export async function dispatchPersonalizedEmailItems(
+  items: PersonalizedDispatchInputItem[],
+  config: SmtpRelayConfig,
+): Promise<{
+  deliveryMode: 'smtp' | 'server_queue';
+  attemptedSmtp: boolean;
+  outcomes: PersonalizedDispatchItemOutcome[];
+  note: string;
+}> {
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || config.port === 465;
+
+  if (!smtpUser || !smtpPass) {
+    return {
+      deliveryMode: 'server_queue',
+      attemptedSmtp: false,
+      outcomes: items.map((item) => ({
+        recipientEmail: item.recipientEmail,
+        status: 'Queued',
+      })),
+      note: `Queued ${items.length} personalized dispatch(es) in server campaign queue (${config.smtpHost}:${config.port}; live SMTP credentials not configured).`,
+    };
+  }
+
+  const transporter = nodemailer.createTransport({
+    host: config.smtpHost,
+    port: config.port,
+    secure: smtpSecure,
+    auth: {
+      user: smtpUser,
+      pass: smtpPass,
+    },
+    connectionTimeout: 5000,
+    greetingTimeout: 5000,
+  });
+
+  const outcomes: PersonalizedDispatchItemOutcome[] = [];
+  for (const item of items) {
+    try {
+      await transporter.sendMail({
+        from: `"${config.senderName}" <${config.senderEmail}>`,
+        to: item.recipientEmail,
+        subject: item.subject,
+        text: item.text,
+        attachments:
+          item.attachments && item.attachments.length > 0
+            ? item.attachments.map((att) => ({
+                filename: att.filename,
+                content: att.content,
+                contentType: att.contentType,
+              }))
+            : undefined,
+      });
+      outcomes.push({
+        recipientEmail: item.recipientEmail,
+        status: 'Sent',
+      });
+    } catch (err) {
+      outcomes.push({
+        recipientEmail: item.recipientEmail,
+        status: 'Failed',
+        error: err instanceof Error ? err.message : 'SMTP delivery failed',
+      });
+    }
+  }
+
+  const sentCount = outcomes.filter((o) => o.status === 'Sent').length;
+  const failedCount = outcomes.filter((o) => o.status === 'Failed').length;
+
+  return {
+    deliveryMode: 'smtp',
+    attemptedSmtp: true,
+    outcomes,
+    note:
+      failedCount > 0
+        ? `Sent ${sentCount}/${items.length} via SMTP relay (${failedCount} failed; ready for retry).`
+        : `Submitted ${sentCount} personalized email(s) via SMTP relay ${config.smtpHost}:${config.port}.`,
+  };
+}
+
 export async function testSmtpConnection(config: SmtpRelayConfig, targetEmail: string): Promise<{
   ok: boolean;
   deliveryMode: 'smtp' | 'server_queue';

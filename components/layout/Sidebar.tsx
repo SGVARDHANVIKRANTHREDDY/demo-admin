@@ -5,8 +5,10 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
+  Award,
   BarChart3,
   Building2,
+  CalendarDays,
   ChevronDown,
   ChevronRight,
   FileCheck2,
@@ -47,6 +49,21 @@ const TICKET_SUBMENU_ITEMS: TicketSubItem[] = [
   { queue: 'closed-revived', label: 'Closed / Revived Tickets', href: '/tickets?queue=closed-revived' },
 ];
 
+interface EventSubItem {
+  key: string;
+  label: string;
+  href: string;
+  superAdminOnly?: boolean;
+}
+
+const EVENT_SUBMENU_ITEMS: EventSubItem[] = [
+  { key: 'all', label: 'All Events', href: '/events' },
+  { key: 'new', label: 'Create Event', href: '/events/new', superAdminOnly: true },
+  { key: 'registrations', label: 'Registrations', href: '/events/registrations' },
+  { key: 'tasks', label: 'Team & Tasks', href: '/events/tasks' },
+  { key: 'certificates', label: 'Certificate Management', href: '/events/certificates' },
+];
+
 function SidebarInner() {
   const {
     state,
@@ -68,6 +85,18 @@ function SidebarInner() {
     ticketToggle && ticketToggle.scopeKey === currentScopeKey
       ? ticketToggle.open
       : isTicketsRoute;
+
+  const isEventsRoute = route === '/events' || route.startsWith('/events/');
+  const currentEventScopeKey = isEventsRoute ? 'events' : 'other';
+  const [eventToggle, setEventToggle] = useState<{
+    scopeKey: 'events' | 'other';
+    open: boolean;
+  } | null>(null);
+
+  const isEventMenuExpanded =
+    eventToggle && eventToggle.scopeKey === currentEventScopeKey
+      ? eventToggle.open
+      : isEventsRoute;
 
   const activeTicketQueue = (() => {
     if (route !== '/tickets') return null;
@@ -103,6 +132,21 @@ function SidebarInner() {
           label: 'My Projects',
           icon: FileCheck2,
         },
+        {
+          path: '/events',
+          label: 'Events & Discovery',
+          icon: CalendarDays,
+        },
+        {
+          path: '/events/registrations',
+          label: 'My Registrations',
+          icon: Ticket,
+        },
+        {
+          path: '/events/certificates',
+          label: 'My Certificates',
+          icon: Award,
+        },
       ]
     : [
         { path: '/', label: 'Dashboard', icon: LayoutDashboard },
@@ -133,6 +177,12 @@ function SidebarInner() {
           label: 'Ticket Management',
           icon: Ticket,
           badge: activeTicketsCount,
+        },
+        {
+          path: '/events',
+          label: 'Event Management',
+          icon: CalendarDays,
+          badge: state.eventStats?.upcomingEvents,
         },
         { path: '/settings', label: 'Platform Settings', icon: Settings },
       ];
@@ -256,9 +306,133 @@ function SidebarInner() {
     );
   };
 
+  const renderEventExpandableItem = (item: NavItem) => {
+    const active = isActive(item.path);
+    const Icon = item.icon;
+    const isSuperAdmin = state.currentUser?.role === 'super_admin';
+    const subItems = EVENT_SUBMENU_ITEMS.filter(
+      (sub) => !sub.superAdminOnly || isSuperAdmin,
+    );
+
+    return (
+      <li key={item.path}>
+        <div
+          className={`group flex items-center justify-between gap-1 rounded-xl pr-1.5 transition-colors duration-150 ${
+            active
+              ? 'bg-[#e6f0ff] text-[#1d4ed8] ring-1 ring-blue-200/70'
+              : 'text-slate-600 hover:bg-blue-50/70 hover:text-slate-900'
+          }`}
+        >
+          <Link
+            href="/events"
+            prefetch={false}
+            onClick={() => {
+              setEventToggle({ scopeKey: 'events', open: true });
+              setMobileNavOpen(false);
+            }}
+            aria-current={active ? 'page' : undefined}
+            className="flex min-w-0 flex-1 items-center justify-between gap-2 py-2.5 pl-3 text-[13px] whitespace-nowrap"
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <Icon
+                className={`h-4 w-4 shrink-0 ${
+                  active ? 'text-[#1a73e8]' : 'text-slate-500 group-hover:text-slate-700'
+                }`}
+              />
+              <span className={`truncate ${active ? 'font-semibold' : 'font-medium'}`}>
+                {item.label}
+              </span>
+            </span>
+
+            {typeof item.badge === 'number' && item.badge > 0 && (
+              <span
+                className={`flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold tabular-nums ${
+                  active
+                    ? 'bg-[#1a73e8] text-white'
+                    : 'bg-slate-200/80 text-slate-700'
+                }`}
+              >
+                {item.badge}
+              </span>
+            )}
+          </Link>
+
+          <button
+            type="button"
+            onClick={() =>
+              setEventToggle({
+                scopeKey: currentEventScopeKey,
+                open: !isEventMenuExpanded,
+              })
+            }
+            aria-expanded={isEventMenuExpanded}
+            aria-controls="event-management-submenu"
+            aria-label={
+              isEventMenuExpanded
+                ? 'Collapse Event Management submenu'
+                : 'Expand Event Management submenu'
+            }
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+              active
+                ? 'text-[#1d4ed8] hover:bg-blue-200/50'
+                : 'text-slate-500 hover:bg-blue-100/60 hover:text-slate-800'
+            }`}
+          >
+            {isEventMenuExpanded ? (
+              <ChevronDown className="h-4 w-4" />
+            ) : (
+              <ChevronRight className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+
+        {isEventMenuExpanded && (
+          <ul
+            id="event-management-submenu"
+            aria-label="Event Management sections"
+            className="mt-1 ml-5 space-y-0.5 border-l border-blue-200/80 pl-3"
+          >
+            {subItems.map((sub) => {
+              const subActive =
+                sub.href === '/events'
+                  ? route === '/events'
+                  : route === sub.href || route.startsWith(`${sub.href}/`);
+              return (
+                <li key={sub.key}>
+                  <Link
+                    href={sub.href}
+                    prefetch={false}
+                    onClick={() => setMobileNavOpen(false)}
+                    aria-current={subActive ? 'page' : undefined}
+                    className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[12px] transition-colors duration-150 whitespace-nowrap ${
+                      subActive
+                        ? 'bg-[#e6f0ff] font-semibold text-[#1d4ed8]'
+                        : 'font-medium text-slate-600 hover:bg-blue-50/70 hover:text-slate-900'
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors ${
+                        subActive ? 'bg-[#1a73e8]' : 'bg-slate-300'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{sub.label}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </li>
+    );
+  };
+
   const renderNavLink = (item: NavItem) => {
     if (item.path === '/tickets' && !isStudent) {
       return renderTicketExpandableItem(item);
+    }
+    if (item.path === '/events' && !isStudent) {
+      return renderEventExpandableItem(item);
     }
 
     const active = isActive(item.path);

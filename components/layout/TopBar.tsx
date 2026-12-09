@@ -142,6 +142,31 @@ export function TopBar() {
         { label: id },
       ];
     }
+    if (route === '/events') return [base, { label: 'Event Management' }];
+    if (route === '/events/new') {
+      return [base, { label: 'Event Management', path: '/events' }, { label: 'Create Event' }];
+    }
+    if (route === '/events/registrations') {
+      return [base, { label: 'Event Management', path: '/events' }, { label: 'Registrations' }];
+    }
+    if (route === '/events/tasks') {
+      return [base, { label: 'Event Management', path: '/events' }, { label: 'Team & Tasks' }];
+    }
+    if (route === '/events/certificates') {
+      return [
+        base,
+        { label: 'Event Management', path: '/events' },
+        { label: 'Certificate Management' },
+      ];
+    }
+    if (route.startsWith('/events/')) {
+      const id = route.slice('/events/'.length);
+      return [
+        base,
+        { label: 'Event Management', path: '/events' },
+        { label: id },
+      ];
+    }
     if (route === '/settings') return [base, { label: 'Platform Settings' }];
     return [base, { label: 'Page not found' }];
   }, [route, state.projects]);

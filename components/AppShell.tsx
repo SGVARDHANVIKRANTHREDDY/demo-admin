@@ -27,6 +27,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     document.documentElement.setAttribute('data-page', activePageKey);
   }, [activePageKey]);
 
+  if (route.startsWith('/verify')) {
+    return (
+      <div className="min-h-screen bg-[#f4f7fc] text-slate-900">
+        {children}
+        <Toaster position="bottom-right" />
+      </div>
+    );
+  }
+
   if (isSignedOut) {
     const platformName = state.settings.general.platformName || 'BuildX';
     const platformHandle = platformName.trim().toLowerCase() || 'buildx';

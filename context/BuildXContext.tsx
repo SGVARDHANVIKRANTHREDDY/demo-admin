@@ -41,6 +41,7 @@ export type PagePaletteKey =
   | 'logs'
   | 'email'
   | 'tickets'
+  | 'events'
   | 'settings';
 
 export function getPageKeyFromRoute(route: string): PagePaletteKey {
@@ -52,6 +53,7 @@ export function getPageKeyFromRoute(route: string): PagePaletteKey {
   if (route === '/logs') return 'logs';
   if (route === '/email') return 'email';
   if (route === '/tickets' || route.startsWith('/tickets/')) return 'tickets';
+  if (route === '/events' || route.startsWith('/events/')) return 'events';
   if (route === '/settings') return 'settings';
   return 'dashboard';
 }

@@ -284,8 +284,8 @@ export interface AuditLogEntry {
   projectCode?: string;
   projectTitle?: string;
   departmentCode?: string;
-  previousStatus?: ProjectStatus;
-  newStatus?: ProjectStatus;
+  previousStatus?: string;
+  newStatus?: string;
   reasonOrNote?: string;
   affectedEntity?: string;
   recipientsNotified?: number;
@@ -867,6 +867,20 @@ export interface CertificateDeliveryLog {
   attemptCount: number;
   createdAt: string;
   lastAttemptAt: string;
+}
+
+export interface PublicCertificateVerification {
+  certificateCode: string;
+  recipientName: string;
+  eventName: string;
+  eventDate: string;
+  category: CertificateCategory;
+  customCategoryLabel?: string;
+  issuingOrganization: string;
+  issueDate: string;
+  validityStatus: 'Valid' | 'Revoked';
+  revokedAt?: string;
+  revocationReason?: string;
 }
 
 export type SpreadsheetColumnDataType = 'email' | 'phone' | 'number' | 'date' | 'text' | 'empty';

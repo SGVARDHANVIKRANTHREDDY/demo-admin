@@ -1,5 +1,7 @@
 import type {
   AuditActorRole,
+  EventRecord,
+  EventTask,
   PermissionScope,
   ProjectSubmission,
   RoleDefinition,
@@ -314,4 +316,136 @@ export function sanitizeTicketForViewer(
     permissions: computeTicketPermissionsForUser(user, bundle.ticket, projects),
   };
 }
+
+// ==================================================
+// Event Management, Certificate & Import Permissions
+// ==================================================
+
+export function isStudentEligibleForEvent(
+  user: UserAccount,
+  event: EventRecord,
+): boolean {
+  if (!user.active || user.role !== 'student') return false;
+  if (event.status !== 'Published' && event.status !== 'Ongoing') return false;
+
+  if (event.eligibilityMode === 'all' || event.eventType === 'College-Level') {
+    return true;
+  }
+
+  const dept = (user.departmentCode ?? '').trim().toUpperCase();
+  if (!dept) return false;
+
+  if (event.eligibleDepartments.some((d) => d.trim().toUpperCase() === dept)) {
+    return true;
+  }
+  if (event.departmentCode && event.departmentCode.trim().toUpperCase() === dept) {
+    return true;
+  }
+  if (event.eligibleBranches.some((b) => b.trim().toUpperCase() === dept)) {
+    return true;
+  }
+  return false;
+}
+
+export function isAssignedEventAdmin(user: UserAccount, event: EventRecord): boolean {
+  if (!user.active) return false;
+  if (user.role === 'super_admin') return true;
+  if (user.role !== 'admin') return false;
+  return (
+    event.assignedAdminIds.includes(user.id) ||
+    event.createdById === user.id ||
+    event.organizerEmail.trim().toLowerCase() === user.email.trim().toLowerCase()
+  );
+}
+
+export function canViewEvent(user: UserAccount, event: EventRecord): boolean {
+  if (!user.active) return false;
+  if (user.role === 'super_admin') return true;
+
+  if (user.role === 'admin') {
+    return isAssignedEventAdmin(user, event) || event.status === 'Published' || event.status === 'Completed' || event.status === 'Ongoing';
+  }
+
+  if (user.role === 'principal') {
+    return event.status !== 'Draft';
+  }
+
+  if (user.role === 'hod') {
+    if (event.status === 'Draft') return false;
+    if (event.eventType === 'College-Level' || event.eligibilityMode === 'all') return true;
+    const dept = (user.departmentCode ?? '').trim().toUpperCase();
+    return Boolean(
+      dept &&
+        (event.departmentCode?.toUpperCase() === dept ||
+          event.eligibleDepartments.some((d) => d.toUpperCase() === dept)),
+    );
+  }
+
+  if (user.role === 'student') {
+    return event.status === 'Published' || event.status === 'Ongoing' || event.status === 'Completed';
+  }
+
+  return false;
+}
+
+export function canCreateOrPublishEvent(user: UserAccount): boolean {
+  return user.active && user.role === 'super_admin';
+}
+
+export function canManageEvent(user: UserAccount, event: EventRecord): boolean {
+  if (!user.active) return false;
+  if (user.role === 'super_admin') return true;
+  if (user.role === 'admin') return isAssignedEventAdmin(user, event);
+  return false;
+}
+
+export function canManageEventRegistrationsAndAttendance(
+  user: UserAccount,
+  event: EventRecord,
+): boolean {
+  if (!user.active) return false;
+  if (user.role === 'super_admin') return true;
+  if (user.role === 'admin') return isAssignedEventAdmin(user, event);
+  return false;
+}
+
+export function canManageEventTasks(user: UserAccount, event: EventRecord): boolean {
+  void event;
+  return user.active && user.role === 'super_admin';
+}
+
+export function canUpdateEventTask(
+  user: UserAccount,
+  task: EventTask,
+  event?: EventRecord | null,
+): boolean {
+  void event;
+  if (!user.active) return false;
+  if (user.role === 'super_admin') return true;
+  if (user.role === 'admin') {
+    return task.assignedAdminId === user.id;
+  }
+  return false;
+}
+
+export function canManageCertificateTemplates(user: UserAccount): boolean {
+  return user.active && (user.role === 'super_admin' || user.role === 'admin');
+}
+
+export function canGenerateCertificatesForEvent(
+  user: UserAccount,
+  event?: EventRecord | null,
+): boolean {
+  if (!user.active) return false;
+  if (user.role === 'super_admin') return true;
+  if (user.role === 'admin') {
+    return event ? isAssignedEventAdmin(user, event) : true;
+  }
+  return false;
+}
+
+export function canManageImports(user: UserAccount): boolean {
+  return user.active && (user.role === 'super_admin' || user.role === 'admin');
+}
+
 
