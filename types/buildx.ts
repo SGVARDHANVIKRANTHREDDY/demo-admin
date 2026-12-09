@@ -37,6 +37,20 @@ export const PERMISSION_SCOPES = [
   'audit:read',
   'feature_flags:write',
   'settings:write',
+  // Event Management, Certificates & Import Engine
+  'events:read',
+  'events:create',
+  'events:manage',
+  'events:publish',
+  'events:registrations',
+  'events:attendance',
+  'events:tasks_manage',
+  'events:tasks_assigned',
+  'certificates:templates',
+  'certificates:generate',
+  'certificates:distribute',
+  'import:manage',
+  'import:presets',
 ] as const;
 
 export type PermissionScope = (typeof PERMISSION_SCOPES)[number];
@@ -244,7 +258,19 @@ export type AuditActionType =
   | 'Ticket Updated'
   | 'Ticket Resolved'
   | 'Ticket Closed'
-  | 'Ticket Reopened';
+  | 'Ticket Reopened'
+  | 'Event Created'
+  | 'Event Published'
+  | 'Event Updated'
+  | 'Event Cancelled'
+  | 'Event Archived'
+  | 'Event Registration'
+  | 'Attendance Updated'
+  | 'Task Assigned'
+  | 'Task Updated'
+  | 'Certificate Issued'
+  | 'Certificate Revoked'
+  | 'Bulk Import';
 
 export interface AuditLogEntry {
   id: string;
@@ -576,6 +602,398 @@ export interface StorageHealthInfo {
   warning?: string;
 }
 
+// ==================================================
+// Event Management, Certificates & Import Engine Types
+// ==================================================
+
+export type EventType = 'College-Level' | 'Branch-Level' | 'Association-Level';
+
+export type EventCategory =
+  | 'Technical Events'
+  | 'Workshops'
+  | 'Hackathons'
+  | 'Cultural Events'
+  | 'Seminars'
+  | 'Competitions'
+  | 'Sports'
+  | 'Other';
+
+export type EventStatus =
+  | 'Draft'
+  | 'Published'
+  | 'Ongoing'
+  | 'Completed'
+  | 'Cancelled'
+  | 'Archived';
+
+export type EventEligibilityMode = 'all' | 'departments' | 'branches_associations';
+
+export interface EventCustomFieldDef {
+  id: string;
+  label: string;
+  required: boolean;
+  placeholder?: string;
+}
+
+export interface EventReminderConfig {
+  hours24: boolean;
+  hours2: boolean;
+  onRegistrationOpen: boolean;
+  lastReminderSentAt?: string;
+}
+
+export interface EventRecord {
+  id: string;
+  eventCode: string;
+  name: string;
+  description: string;
+  category: EventCategory;
+  eventType: EventType;
+  status: EventStatus;
+  departmentCode?: string;
+  eligibleDepartments: string[];
+  associationName?: string;
+  eligibleBranches: string[];
+  eligibilityMode: EventEligibilityMode;
+  eligibilityNotes?: string;
+  posterUrl?: string;
+  posterFileName?: string;
+  eventDate: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  venue: string;
+  registrationOpenDate: string; // YYYY-MM-DD
+  registrationCloseDate: string; // YYYY-MM-DD
+  maxCapacity: number;
+  requireApproval: boolean;
+  organizerName: string;
+  organizerEmail: string;
+  contactInfo: string;
+  instructions?: string;
+  assignedAdminIds: string[];
+  assignedAdminNames: string[];
+  certificateEligibilityRule: 'present_only' | 'registered_or_present';
+  defaultCertificateTemplateId?: string;
+  customFields: EventCustomFieldDef[];
+  reminderConfig: EventReminderConfig;
+  publishedAt?: string;
+  cancelledReason?: string;
+  createdById?: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  // Computed aggregates for UI
+  registrationCount?: number;
+  presentCount?: number;
+  certificatesIssuedCount?: number;
+}
+
+export type EventRegistrationStatus =
+  | 'Confirmed'
+  | 'Pending Approval'
+  | 'Rejected'
+  | 'Cancelled';
+
+export type EventAttendanceStatus = 'Unmarked' | 'Present' | 'Absent';
+
+export interface EventRegistration {
+  id: string;
+  eventId: string;
+  registrationRef: string;
+  studentId?: string; // BuildX user/student identifier
+  studentRollNumber: string;
+  studentName: string;
+  studentEmail: string;
+  departmentCode: string;
+  academicYear: number;
+  phone?: string;
+  status: EventRegistrationStatus;
+  attendanceStatus: EventAttendanceStatus;
+  attendanceMarkedAt?: string;
+  attendanceMarkedByName?: string;
+  qrCheckInToken: string;
+  certificateCategory?: CertificateCategory;
+  customAnswers?: Record<string, string>;
+  registeredAt: string;
+  updatedAt: string;
+}
+
+export type EventTaskPriority = 'Low' | 'Normal' | 'High' | 'Urgent';
+export type EventTaskStatus =
+  | 'Pending'
+  | 'Assigned'
+  | 'In Progress'
+  | 'Completed'
+  | 'Overdue';
+
+export interface EventTask {
+  id: string;
+  eventId: string;
+  eventName?: string;
+  title: string;
+  description: string;
+  assignedAdminId?: string;
+  assignedAdminName?: string;
+  assignedAdminEmail?: string;
+  priority: EventTaskPriority;
+  startDate: string;
+  dueDate: string;
+  status: EventTaskStatus;
+  completionNotes?: string;
+  createdById?: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EventTaskActivity {
+  id: string;
+  taskId: string;
+  eventId: string;
+  actorName: string;
+  actorRole: AuditActorRole;
+  action: string;
+  previousValue?: string;
+  newValue?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface EventActivityLog {
+  id: string;
+  eventId: string;
+  actorName: string;
+  actorRole: AuditActorRole;
+  action: string;
+  summary: string;
+  createdAt: string;
+}
+
+export type CertificateCategory =
+  | 'Participation Certificate'
+  | 'Winner Certificate'
+  | 'Runner-up Certificate'
+  | 'Volunteer Certificate'
+  | 'Organizer Certificate'
+  | 'Custom Certificate';
+
+export type CertificateDistributionStatus =
+  | 'Generated'
+  | 'Queued'
+  | 'Sending'
+  | 'Sent'
+  | 'Delivered'
+  | 'Failed'
+  | 'Resend Pending';
+
+export type CertificateTemplateElementType =
+  | 'text'
+  | 'placeholder'
+  | 'logo'
+  | 'signature'
+  | 'qr';
+
+export interface CertificateTemplateElement {
+  id: string;
+  type: CertificateTemplateElementType;
+  label: string;
+  content: string; // Supports {{student_name}}, {{roll_number}}, etc.
+  xPercent: number; // 0..100 from left
+  yPercent: number; // 0..100 from top
+  widthPercent: number; // 5..95
+  heightPercent: number; // 4..60
+  fontFamily: 'Helvetica' | 'Times' | 'Courier';
+  fontSize: number; // pt in 842x595 PDF landscape coordinates
+  fontWeight: 'normal' | 'bold';
+  color: string; // hex #RRGGBB
+  align: 'left' | 'center' | 'right';
+}
+
+export interface CertificateTemplate {
+  id: string;
+  name: string;
+  description: string;
+  backgroundAssetId?: string;
+  backgroundFileName?: string;
+  backgroundMimeType?: string;
+  backgroundPreviewUrl?: string;
+  widthPt: number; // default 842 (A4 landscape)
+  heightPt: number; // default 595
+  elements: CertificateTemplateElement[];
+  createdById?: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CertificateRecord {
+  id: string;
+  certificateCode: string; // unique e.g. BX-CERT-2026-000101
+  eventId?: string;
+  eventName: string;
+  eventDate: string;
+  templateId: string;
+  templateName?: string;
+  category: CertificateCategory;
+  customCategoryLabel?: string;
+  registrationId?: string;
+  recipientName: string;
+  recipientEmail: string;
+  rollNumber: string;
+  departmentCode: string;
+  issuingOrganization: string;
+  issueDate: string;
+  validityStatus: 'Valid' | 'Revoked';
+  revokedAt?: string;
+  revokedByName?: string;
+  revocationReason?: string;
+  distributionStatus: CertificateDistributionStatus;
+  pdfAttachmentId?: string;
+  verificationUrl: string;
+  customFields?: Record<string, string>;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CertificateDeliveryLog {
+  id: string;
+  certificateId: string;
+  certificateCode: string;
+  recipientEmail: string;
+  deliveryMode: 'smtp' | 'server_queue' | 'failed';
+  status: CertificateDistributionStatus;
+  message: string;
+  attemptCount: number;
+  createdAt: string;
+  lastAttemptAt: string;
+}
+
+export type SpreadsheetColumnDataType = 'email' | 'phone' | 'number' | 'date' | 'text' | 'empty';
+
+export interface SpreadsheetWorksheetData {
+  name: string;
+  rowCount: number;
+  rows: string[][];
+}
+
+export interface ParsedSpreadsheetColumn {
+  index: number;
+  headerName: string;
+  sampleValues: string[];
+  detectedType: SpreadsheetColumnDataType;
+  suggestedField: string;
+}
+
+export interface SpreadsheetParseResult {
+  fileName: string;
+  fileSize: number;
+  format: 'xlsx' | 'csv';
+  worksheets: SpreadsheetWorksheetData[];
+}
+
+export interface ImportDestinationField {
+  key: string;
+  label: string;
+  required: boolean;
+  isCustom?: boolean;
+  aliases: string[];
+}
+
+export interface ImportColumnMappingItem {
+  sourceColumnIndex: number;
+  sourceHeader: string;
+  destinationKey: string;
+  destinationLabel: string;
+  isCustomField?: boolean;
+  order: number;
+}
+
+export interface ImportValidationIssue {
+  rowNumber: number; // 1-based sheet row
+  type: 'missing_required' | 'invalid_email' | 'duplicate_email' | 'duplicate_roll' | 'invalid_phone' | 'empty_row' | 'mapping_conflict';
+  field?: string;
+  message: string;
+  rawRow: Record<string, string>;
+}
+
+export interface ImportMappedRecord {
+  rowNumber: number;
+  name: string;
+  email: string;
+  phone: string;
+  rollNumber: string;
+  department: string;
+  certificateCategory?: string;
+  customFields: Record<string, string>;
+}
+
+export interface ImportValidationSummary {
+  totalRows: number;
+  validRows: number;
+  invalidRows: number;
+  duplicateRows: number;
+  readyToImport: boolean;
+  issues: ImportValidationIssue[];
+  validRecords: ImportMappedRecord[];
+}
+
+export type ImportPresetScope = 'bulk_email' | 'certificates' | 'shared';
+
+export interface ImportMappingPreset {
+  id: string;
+  name: string;
+  scope: ImportPresetScope;
+  description?: string;
+  mappings: ImportColumnMappingItem[];
+  customFields: ImportDestinationField[];
+  createdById?: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmailDispatchBatch {
+  id: string;
+  subjectTemplate: string;
+  bodyTemplate: string;
+  audienceSummary: string;
+  totalRecipients: number;
+  sentCount: number;
+  failedCount: number;
+  queuedCount: number;
+  status: 'Pending' | 'Processing' | 'Completed' | 'Partial Failure' | 'Failed';
+  deliveryMode: 'smtp' | 'server_queue';
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmailDispatchItem {
+  id: string;
+  batchId: string;
+  recipientName: string;
+  recipientEmail: string;
+  renderedSubject: string;
+  renderedBody: string;
+  status: 'Pending' | 'Sent' | 'Queued' | 'Failed';
+  errorMessage?: string;
+  retryCount: number;
+  lastAttemptAt?: string;
+}
+
+export interface EventSummaryStats {
+  totalEvents: number;
+  upcomingEvents: number;
+  publishedEvents: number;
+  activeRegistrations: number;
+  completedEvents: number;
+  cancelledEvents: number;
+  openTasks: number;
+  overdueTasks: number;
+  certificatesIssued: number;
+}
+
 export interface BuildXState {
   students: Student[];
   departments: Department[];
@@ -595,5 +1013,6 @@ export interface BuildXState {
   hasCustomPassword?: boolean;
   currentUser?: UserAccount;
   ticketStats?: TicketSummaryStats;
+  eventStats?: EventSummaryStats;
   storageHealth?: StorageHealthInfo;
 }

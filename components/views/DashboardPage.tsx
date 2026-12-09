@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import Image from 'next/image';
 import {
   Activity,
   ArrowRight,
@@ -36,6 +35,7 @@ import {
   ProjectApprovalDonutChart,
   ProjectSubmissionsLineChart,
 } from '@/components/charts/DashboardCharts';
+import { CampusBannerArtwork } from '@/components/common/UiPrimitives';
 import { useBuildX } from '@/context/BuildXContext';
 import {
   computeDashboardMetrics,
@@ -183,8 +183,9 @@ export function DashboardPage() {
     <div className="space-y-5">
       {/* B. Welcome Hero Banner */}
       <Card className="relative overflow-hidden rounded-2xl border border-blue-200/70 bg-gradient-to-r from-[#eef5ff] via-[#f5f9ff] to-[#e4efff] py-0 shadow-xs">
-        <CardContent className="flex flex-col items-stretch justify-between gap-4 p-0 md:flex-row md:items-center">
-          <div className="z-10 max-w-2xl px-6 py-6 sm:px-8 sm:py-7">
+        <CampusBannerArtwork priority />
+        <CardContent className="relative z-10 flex flex-col items-stretch justify-between gap-4 p-0 md:flex-row md:items-center">
+          <div className="max-w-2xl px-6 py-6 sm:px-8 sm:py-7">
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-[28px]">
               Welcome,{' '}
               <span className="text-[#1a73e8]">{roleHeadline}</span>{' '}
@@ -193,17 +194,6 @@ export function DashboardPage() {
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-600">
               {roleDescription}
             </p>
-          </div>
-
-          <div className="relative flex shrink-0 items-end justify-end md:w-[340px] lg:w-[400px]">
-            <Image
-              src="/assets/campus_building_wide.png"
-              alt="Build-X Institutional Campus"
-              width={759}
-              height={269}
-              priority
-              className="h-36 w-full object-contain object-right-bottom opacity-95 sm:h-40 md:h-[156px]"
-            />
           </div>
         </CardContent>
       </Card>

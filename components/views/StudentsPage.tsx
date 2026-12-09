@@ -111,7 +111,8 @@ export function StudentsPage() {
   const [saving, setSaving] = useState(false);
 
   const [staffAccounts, setStaffAccounts] = useState<UserAccount[]>([]);
-  const [loadingStaff, setLoadingStaff] = useState(false);
+  const [staffLoaded, setStaffLoaded] = useState(false);
+  const loadingStaff = activeTab === 'admins' && !staffLoaded;
 
   const [formState, setFormState] = useState({
     name: '',
@@ -125,9 +126,8 @@ export function StudentsPage() {
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (activeTab !== 'admins' || staffAccounts.length > 0) return;
+    if (activeTab !== 'admins' || staffLoaded) return;
     let active = true;
-    setLoadingStaff(true);
     fetch('/api/auth/accounts?mode=signin', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { accounts: [] }))
       .then((data: { accounts?: UserAccount[] }) => {
@@ -137,12 +137,12 @@ export function StudentsPage() {
       })
       .catch(() => undefined)
       .finally(() => {
-        if (active) setLoadingStaff(false);
+        if (active) setStaffLoaded(true);
       });
     return () => {
       active = false;
     };
-  }, [activeTab, staffAccounts.length]);
+  }, [activeTab, staffLoaded]);
 
   const statusCounts = useMemo(
     () => countStudentStatuses(state.students),

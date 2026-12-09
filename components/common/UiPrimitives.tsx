@@ -274,6 +274,27 @@ export function SummaryStatCard({
   return <div className={baseClass}>{content}</div>;
 }
 
+export function CampusBannerArtwork({ priority = false }: { priority?: boolean }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden select-none"
+    >
+      <div className="absolute inset-y-0 right-0 w-full md:w-[62%] lg:w-[56%]">
+        <Image
+          src="/assets/campus_building_wide.png"
+          alt="Build-X Institutional Campus"
+          width={759}
+          height={269}
+          priority={priority}
+          className="h-full w-full object-cover object-right opacity-55 md:opacity-85 [mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.45)_24%,black_55%)]"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#eef5ff] via-[#e6f0ff]/55 to-[#1a73e8]/12" />
+      </div>
+    </div>
+  );
+}
+
 export function PageHeroBanner({
   title,
   description,
@@ -293,10 +314,15 @@ export function PageHeroBanner({
   onBack?: () => void;
   actions?: React.ReactNode;
 }) {
+  const isCampusBackground = illustrationSrc === '/assets/campus_building_wide.png';
+  const isMailIcon = illustrationSrc === '/assets/icon_email_envelope.png';
+
   return (
     <section className="relative overflow-hidden rounded-2xl border border-blue-200/70 bg-gradient-to-r from-[#eef5ff] via-[#f6f9ff] to-[#e4efff] shadow-xs">
-      <div className="flex flex-col justify-between gap-4 px-5 py-5 sm:px-7 sm:py-5 md:flex-row md:items-center">
-        <div className="z-10 min-w-0 flex-1 space-y-1.5">
+      {isCampusBackground && <CampusBannerArtwork />}
+
+      <div className="relative z-10 flex flex-col justify-between gap-4 px-5 py-5 sm:px-7 sm:py-5 md:flex-row md:items-center">
+        <div className="min-w-0 flex-1 space-y-1.5">
           {backLabel && onBack && (
             <button
               type="button"
@@ -324,17 +350,29 @@ export function PageHeroBanner({
           </div>
         </div>
 
-        {(actions || illustrationSrc) && (
+        {(actions || (illustrationSrc && !isCampusBackground)) && (
           <div className="z-10 flex shrink-0 flex-wrap items-center gap-3">
-            {illustrationSrc && (
-              <div className="hidden shrink-0 items-end justify-end md:flex">
-                <Image
-                  src={illustrationSrc}
-                  alt={illustrationAlt ?? 'Build-X illustration'}
-                  width={260}
-                  height={92}
-                  className="h-20 w-auto object-contain opacity-95"
-                />
+            {illustrationSrc && !isCampusBackground && (
+              <div className="hidden shrink-0 items-center justify-center md:flex">
+                {isMailIcon ? (
+                  <span className="flex h-12 w-12 items-center justify-center rounded-xl border border-blue-200/80 bg-white/95 p-2 shadow-xs">
+                    <Image
+                      src={illustrationSrc}
+                      alt={illustrationAlt ?? 'Email Management'}
+                      width={66}
+                      height={68}
+                      className="h-full w-full object-contain"
+                    />
+                  </span>
+                ) : (
+                  <Image
+                    src={illustrationSrc}
+                    alt={illustrationAlt ?? 'Build-X illustration'}
+                    width={260}
+                    height={92}
+                    className="h-20 w-auto object-contain opacity-95"
+                  />
+                )}
               </div>
             )}
             {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
