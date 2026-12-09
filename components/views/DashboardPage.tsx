@@ -1,429 +1,424 @@
 'use client';
 
-import React, { useSyncExternalStore } from 'react';
+import React from 'react';
 import {
+  Activity,
+  ArrowRight,
+  Box,
   Building2,
+  CheckCircle2,
   FileCheck2,
-  FolderKanban,
   GraduationCap,
-  Hourglass,
+  Layers,
+  ShieldCheck,
+  Ticket,
+  TrendingUp,
   UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
-
-import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { Progress } from '@/components/ui/input-primitives';
-import { useBuildX } from '@/context/BuildXContext';
-import { computeDashboardMetrics, formatDisplayDate } from '@/lib/analytics';
-
 import {
-  ApprovalBarChart,
-  PipelineDonutChart,
-  RegistrationsAreaChart,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import {
+  ProjectApprovalDonutChart,
+  ProjectSubmissionsLineChart,
 } from '@/components/charts/DashboardCharts';
+import { CampusBannerArtwork } from '@/components/common/UiPrimitives';
+import { useBuildX } from '@/context/BuildXContext';
+import {
+  computeDashboardMetrics,
+  computeDepartmentPerformance,
+  computeProjectSubmissionsLast6Months,
+} from '@/lib/analytics';
+import type { AuditLogEntry } from '@/types/buildx';
 
-import { AvatarMonogram, StatusTag } from '@/components/common/UiPrimitives';
-
-const emptySubscribe = () => () => {};
-
-const getTodaySnapshot = () =>
-  new Date().toLocaleDateString('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  });
-
-const getServerTodaySnapshot = () => '';
+function resolveActivityPresentation(entry: AuditLogEntry): {
+  title: string;
+  icon: React.ComponentType<{ className?: string }>;
+  toneClass: string;
+} {
+  if (entry.action === 'Approved') {
+    return {
+      title: 'Project Verified',
+      icon: CheckCircle2,
+      toneClass: 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200/80',
+    };
+  }
+  if (
+    entry.action === 'Ticket Assigned' ||
+    entry.action === 'Ticket Created' ||
+    entry.action === 'Ticket Resolved' ||
+    entry.action === 'Ticket Closed' ||
+    entry.action === 'Ticket Reopened' ||
+    entry.action === 'Ticket Updated'
+  ) {
+    return {
+      title: entry.action,
+      icon: Ticket,
+      toneClass: 'bg-blue-50 text-[#1a73e8] ring-1 ring-blue-200/80',
+    };
+  }
+  if (entry.action === 'Account Updated') {
+    const lower = entry.summary.toLowerCase();
+    if (lower.includes('hod') || lower.includes('department')) {
+      return {
+        title: 'HOD Account Updated',
+        icon: Users,
+        toneClass: 'bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/80',
+      };
+    }
+    if (lower.includes('student')) {
+      return {
+        title: lower.includes('created') ? 'New Student Registered' : 'Student Account Updated',
+        icon: UserPlus,
+        toneClass: 'bg-sky-50 text-sky-600 ring-1 ring-sky-200/80',
+      };
+    }
+    return {
+      title: 'Account Updated',
+      icon: UserCheck,
+      toneClass: 'bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/80',
+    };
+  }
+  if (entry.action === 'Submitted') {
+    return {
+      title: 'Project Submitted',
+      icon: FileCheck2,
+      toneClass: 'bg-blue-50 text-[#1a73e8] ring-1 ring-blue-200/80',
+    };
+  }
+  return {
+    title: entry.action,
+    icon: Activity,
+    toneClass: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200/80',
+  };
+}
 
 export function DashboardPage() {
-  const { state, navigate, setPendingCreateModal } = useBuildX();
+  const { state, navigate } = useBuildX();
+  const currentUser = state.currentUser;
+  const roleId = currentUser?.role ?? 'super_admin';
 
   const metrics = computeDashboardMetrics(state);
+  const submissionTrends = computeProjectSubmissionsLast6Months(state.projects);
+  const deptPerformance = computeDepartmentPerformance(
+    state.departments,
+    state.projects,
+  ).slice(0, 5);
 
-  const todayDisplay = useSyncExternalStore(
-    emptySubscribe,
-    getTodaySnapshot,
-    getServerTodaySnapshot,
-  );
+  const roleHeadline =
+    roleId === 'super_admin'
+      ? 'Super Admin!'
+      : roleId === 'admin'
+        ? `${currentUser?.name ?? 'Admin'}!`
+        : roleId === 'principal'
+          ? `${currentUser?.name ?? 'Principal'}!`
+          : roleId === 'hod'
+            ? `${currentUser?.name ?? 'HOD'}!`
+            : `${currentUser?.name ?? 'Student'}!`;
+
+  const roleDescription =
+    roleId === 'super_admin'
+      ? 'Manage the entire Build-X platform, monitor activities, approve projects, and oversee institutional operations across all departments.'
+      : roleId === 'hod'
+        ? `Oversee ${currentUser?.departmentCode ?? 'department'} project submissions, review statuses, and support tickets.`
+        : roleId === 'principal'
+          ? 'Monitor institutional project approvals, department performance, and verification governance across Build-X.'
+          : 'Monitor Build-X platform activities, review project approvals, and manage institutional operations across departments.';
 
   const kpiCards = [
     {
       label: 'Total Students',
       value: metrics.totalStudentsDisplay.toLocaleString('en-US'),
-      delta: '+8.2%',
-      deltaText: 'vs last semester',
-      deltaTone: 'text-emerald-700 bg-emerald-50 border border-emerald-200',
-      icon: GraduationCap,
+      icon: Users,
+      href: '/students',
     },
     {
-      label: 'Total Departments',
+      label: 'Departments',
       value: String(metrics.totalDepartments),
-      delta: null,
-      deltaText: `${metrics.activeDepartments} active`,
-      deltaTone: '',
-      icon: Building2,
+      icon: Layers,
+      href: '/departments',
     },
     {
       label: 'Total HODs',
       value: String(metrics.assignedHods),
-      delta: null,
-      deltaText:
-        metrics.vacantHods === 0
-          ? 'All departments assigned'
-          : `${metrics.vacantHods} ${
-              metrics.vacantHods === 1 ? 'vacancy' : 'vacancies'
-            }`,
-      deltaTone: '',
-      icon: Users,
+      icon: UserCheck,
+      href: '/departments',
     },
     {
-      label: 'Principals',
+      label: 'Principal Accounts',
       value: String(metrics.totalPrincipals),
-      delta: null,
-      deltaText: `across ${metrics.institutionsCovered} institutions`,
-      deltaTone: '',
-      icon: UserCheck,
+      icon: GraduationCap,
+      href: '/principals',
     },
     {
       label: 'Total Projects',
       value: String(metrics.totalProjectsDisplay),
-      delta: '+11.6%',
-      deltaText: 'this month',
-      deltaTone: 'text-emerald-700 bg-emerald-50 border border-emerald-200',
-      icon: FolderKanban,
+      icon: Box,
+      href: '/projects',
     },
     {
       label: 'Pending Approvals',
       value: String(metrics.pendingApprovals),
-      delta: metrics.pendingApprovals > 0 ? 'Active queue' : 'All clear',
-      deltaText: 'awaiting review',
-      deltaTone:
-        metrics.pendingApprovals > 0
-          ? 'text-amber-800 bg-amber-50 border border-amber-200'
-          : 'text-emerald-700 bg-emerald-50 border border-emerald-200',
-      icon: Hourglass,
+      icon: ShieldCheck,
+      href: '/projects',
     },
   ];
 
-  const recentStudents = state.students.slice(0, 6);
-  const topDepartments = state.departments;
-  const maxDeptProjects = Math.max(
-    1,
-    ...topDepartments.map((d) => d.projectCount),
-  );
+  const recentAuditItems = state.auditLogs.slice(0, 4);
 
   return (
-    <div className="space-y-6">
-      {/* Welcome Banner — Google Cobalt Blue Palette */}
-      <Card className="bx-page-banner overflow-hidden border shadow-none">
-        <CardContent className="flex flex-col gap-5 px-6 py-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-xl">
-            <p className="min-h-4 text-xs font-medium text-[var(--bx-accent-soft-text)]">
-              Institutional overview{todayDisplay ? ` · ${todayDisplay}` : ''}
-            </p>
-
-            <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl text-balance">
-              Good morning, Surya
+    <div className="space-y-5">
+      {/* B. Welcome Hero Banner */}
+      <Card className="relative overflow-hidden rounded-2xl border border-blue-200/70 bg-gradient-to-r from-[#eef5ff] via-[#f5f9ff] to-[#e4efff] py-0 shadow-xs">
+        <CampusBannerArtwork priority />
+        <CardContent className="relative z-10 flex flex-col items-stretch justify-between gap-4 p-0 md:flex-row md:items-center">
+          <div className="max-w-2xl px-6 py-6 sm:px-8 sm:py-7">
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-[28px]">
+              Welcome,{' '}
+              <span className="text-[#1a73e8]">{roleHeadline}</span>{' '}
+              <span aria-hidden="true">👑</span>
             </h1>
-
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              <span className="font-semibold text-[var(--bx-accent-soft-text)] tabular-nums">
-                {metrics.pendingApprovals}
-              </span>{' '}
-              projects are awaiting review and{' '}
-              <span className="font-semibold text-slate-900 tabular-nums">
-                {metrics.latestMonthlyRegistrations}
-              </span>{' '}
-              student accounts were registered in the current cycle across{' '}
-              {state.settings.general.platformName}.
+            <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-600">
+              {roleDescription}
             </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2.5 lg:max-w-md lg:justify-end">
-            <Button
-              type="button"
-              onClick={() => navigate('/projects')}
-              className="bx-accent-btn gap-1.5 text-xs"
-            >
-              <FileCheck2 className="h-3.5 w-3.5" />
-              Review projects
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setPendingCreateModal('student');
-                navigate('/students');
-              }}
-              className="bx-accent-outline-btn gap-1.5 text-xs"
-            >
-              <UserPlus className="h-3.5 w-3.5" />
-              Add student
-            </Button>
           </div>
         </CardContent>
       </Card>
 
-      {/* Key Statistics */}
+      {/* C. Six Dashboard Metric Cards */}
       <section
-        aria-label="Key statistics"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3"
+        aria-label="Platform overview metrics"
+        className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 xl:grid-cols-6"
       >
         {kpiCards.map((card) => {
           const Icon = card.icon;
-
           return (
-            <Card
+            <button
               key={card.label}
-              className="border-slate-200 shadow-none transition-colors duration-150 hover:border-[var(--bx-accent-border)]"
+              type="button"
+              onClick={() => navigate(card.href)}
+              className="group flex items-center gap-3.5 rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-xs transition-all duration-150 hover:border-blue-300 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-[#1a73e8] cursor-pointer"
             >
-              <CardContent className="flex items-start justify-between p-5">
-                <div>
-                  <p className="text-xs font-medium text-slate-500">
-                    {card.label}
-                  </p>
-
-                  <p className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-                    {card.value}
-                  </p>
-
-                  <div className="mt-2 flex items-center gap-2 text-xs text-slate-500">
-                    {card.delta && (
-                      <span
-                        className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${card.deltaTone}`}
-                      >
-                        {card.delta}
-                      </span>
-                    )}
-
-                    <span>{card.deltaText}</span>
-                  </div>
-                </div>
-
-                <span
-                  className="bx-accent-icon inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
-                  aria-hidden="true"
-                >
-                  <Icon className="h-4 w-4" />
-                </span>
-              </CardContent>
-            </Card>
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1a73e8] ring-1 ring-blue-100 transition-colors group-hover:bg-[#1a73e8] group-hover:text-white">
+                <Icon className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-display text-2xl font-bold leading-none tracking-tight text-slate-900 tabular-nums">
+                  {card.value}
+                </p>
+                <p className="mt-1.5 truncate text-xs font-medium text-slate-500">
+                  {card.label}
+                </p>
+              </div>
+            </button>
           );
         })}
       </section>
 
-      {/* Project Analytics */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <Card className="border-slate-200 shadow-none lg:col-span-2">
-          <CardHeader className="flex flex-row items-start justify-between gap-4 pb-2">
-            <div>
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Project approval statistics
-              </CardTitle>
-
-              <CardDescription className="text-xs">
-                Monthly decisions over the last 6 months
-              </CardDescription>
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => navigate('/reports')}
-              className="bx-accent-outline-btn text-xs"
-            >
-              Full report
-            </Button>
+      {/* D & E. Project Approval Overview + Project Submissions */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <Card className="rounded-2xl border-slate-200/80 bg-white shadow-xs lg:col-span-5">
+          <CardHeader className="flex flex-row items-center gap-2.5 pb-3">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#1a73e8]">
+              <Layers className="h-4 w-4" />
+            </span>
+            <CardTitle className="font-display text-base font-bold text-slate-900">
+              Project Approval Overview
+            </CardTitle>
           </CardHeader>
-
-          <CardContent>
-            <ApprovalBarChart data={state.monthlyMetrics} />
+          <CardContent className="pt-1">
+            <ProjectApprovalDonutChart pipeline={metrics.pipeline} />
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 shadow-none">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Current pipeline
-            </CardTitle>
-
-            <CardDescription className="text-xs tabular-nums">
-              {state.projects.length} projects in review cycle
-            </CardDescription>
+        <Card className="rounded-2xl border-slate-200/80 bg-white shadow-xs lg:col-span-7">
+          <CardHeader className="flex flex-row items-center justify-between gap-3 pb-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#1a73e8]">
+                <TrendingUp className="h-4 w-4" />
+              </span>
+              <CardTitle className="font-display text-base font-bold text-slate-900">
+                Project Submissions{' '}
+                <span className="font-normal text-slate-500">(Last 6 Months)</span>
+              </CardTitle>
+            </div>
           </CardHeader>
-
-          <CardContent>
-            <PipelineDonutChart pipeline={metrics.pipeline} />
+          <CardContent className="pt-1">
+            <ProjectSubmissionsLineChart data={submissionTrends} />
           </CardContent>
         </Card>
       </div>
 
-      {/* Registrations and Activity */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <Card className="border-slate-200 shadow-none lg:col-span-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Student registrations
-            </CardTitle>
-
-            <CardDescription className="text-xs">
-              New accounts per month, academic year{' '}
-              {state.settings.general.academicYear}
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent>
-            <RegistrationsAreaChart data={state.monthlyMetrics} />
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-200 shadow-none">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Recent activity
-            </CardTitle>
-
-            <CardDescription className="text-xs">
-              Latest actions across the platform
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent>
-            <ul className="divide-y divide-slate-100">
-              {state.activities.slice(0, 5).map((act) => (
-                <li
-                  key={act.id}
-                  className="py-2.5 first:pt-0 last:pb-0"
-                >
-                  <p className="text-xs leading-relaxed text-slate-700">
-                    <span className="font-semibold text-slate-900">
-                      {act.actor}
-                    </span>{' '}
-                    {act.action}{' '}
-                    <span className="font-medium text-slate-900">
-                      {act.target}
-                    </span>
-                  </p>
-
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    {act.timeLabel}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Recent Students and Department Performance */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card className="border-slate-200 shadow-none">
-          <CardHeader className="flex flex-row items-center justify-between gap-4 pb-2">
-            <div>
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Recent student registrations
+      {/* F & G. Department Performance + Recent Platform Activity */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Department Performance */}
+        <Card className="rounded-2xl border-slate-200/80 bg-white shadow-xs lg:col-span-6">
+          <CardHeader className="flex flex-row items-center justify-between gap-3 pb-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#1a73e8]">
+                <Building2 className="h-4 w-4" />
+              </span>
+              <CardTitle className="font-display text-base font-bold text-slate-900">
+                Department Performance
               </CardTitle>
-
-              <CardDescription className="text-xs">
-                Newest accounts awaiting onboarding
-              </CardDescription>
             </div>
-
-            <Button
+            <button
               type="button"
-              variant="link"
-              size="sm"
-              onClick={() => navigate('/students')}
-              className="h-auto p-0 text-xs text-[var(--bx-accent-soft-text)]"
+              onClick={() => navigate('/departments')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#1a73e8] hover:underline cursor-pointer"
             >
-              View all
-            </Button>
+              View Details
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
           </CardHeader>
 
-          <CardContent>
-            <ul className="divide-y divide-slate-100">
-              {recentStudents.map((s) => (
-                <li
-                  key={s.id}
-                  className="flex items-center justify-between gap-3 py-2.5"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <AvatarMonogram
-                      name={s.name}
-                      size="sm"
-                      tone="slate"
-                    />
-
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-slate-900">
-                        {s.name}
-                      </p>
-
-                      <p className="truncate font-mono text-[11px] text-slate-500 tabular-nums">
-                        {s.studentId} · {s.departmentCode} · Year {s.year}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-3">
-                    <span className="hidden text-[11px] text-slate-400 tabular-nums sm:inline">
-                      {formatDisplayDate(s.joinedDate)}
-                    </span>
-
-                    <StatusTag status={s.status} />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-200 shadow-none">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Department performance
-            </CardTitle>
-
-            <CardDescription className="text-xs">
-              Projects submitted per department
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent>
-            <ul className="space-y-4">
-              {topDepartments.map((dept) => {
-                const pct = Math.round(
-                  (dept.projectCount / maxDeptProjects) * 100,
-                );
-
-                return (
-                  <li key={dept.id}>
-                    <div className="mb-1.5 flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-900">
+          <CardContent className="pt-1">
+            <div className="overflow-x-auto">
+              <Table className="text-xs">
+                <TableHeader>
+                  <TableRow className="border-slate-100 hover:bg-transparent">
+                    <TableHead className="px-2 text-xs font-medium text-slate-500">
+                      Department
+                    </TableHead>
+                    <TableHead className="px-2 text-xs font-medium text-slate-500">
+                      Projects
+                    </TableHead>
+                    <TableHead className="px-2 text-xs font-medium text-slate-500">
+                      Verified Rate
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {deptPerformance.map((dept) => (
+                    <TableRow
+                      key={dept.id}
+                      onClick={() => navigate('/departments')}
+                      className="border-slate-100 transition-colors hover:bg-blue-50/40 cursor-pointer"
+                    >
+                      <TableCell
+                        title={dept.name}
+                        className="px-2 py-3 font-bold text-slate-900"
+                      >
                         {dept.code}
-                      </span>
+                      </TableCell>
+                      <TableCell className="px-2 py-3 font-medium text-slate-700 tabular-nums">
+                        {dept.projectsCount}
+                      </TableCell>
+                      <TableCell className="px-2 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="h-2.5 w-full max-w-[180px] overflow-hidden rounded-full bg-blue-100/80">
+                            <div
+                              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                              style={{ width: `${dept.verifiedRate}%` }}
+                            />
+                          </div>
+                          <span className="w-10 shrink-0 text-right font-semibold text-slate-800 tabular-nums">
+                            {dept.verifiedRate}%
+                          </span>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
 
-                      <span className="text-slate-500 tabular-nums">
-                        {dept.projectCount} projects · {dept.studentCount} students
+        {/* Recent Platform Activity */}
+        <Card className="rounded-2xl border-slate-200/80 bg-white shadow-xs lg:col-span-6">
+          <CardHeader className="flex flex-row items-center justify-between gap-3 pb-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#1a73e8]">
+                <Activity className="h-4 w-4" />
+              </span>
+              <CardTitle className="font-display text-base font-bold text-slate-900">
+                Recent Platform Activity
+              </CardTitle>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/logs')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#1a73e8] hover:underline cursor-pointer"
+            >
+              View All
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </CardHeader>
+
+          <CardContent className="pt-1">
+            {recentAuditItems.length > 0 ? (
+              <ul className="divide-y divide-slate-100">
+                {recentAuditItems.map((entry) => {
+                  const pres = resolveActivityPresentation(entry);
+                  const Icon = pres.icon;
+                  return (
+                    <li
+                      key={entry.id}
+                      className="flex items-start justify-between gap-3 py-3 first:pt-1 last:pb-1"
+                    >
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span
+                          className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${pres.toneClass}`}
+                        >
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-bold text-slate-900">
+                            {pres.title}
+                          </p>
+                          <p className="mt-0.5 line-clamp-1 text-xs text-slate-600">
+                            {entry.summary}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-mono text-[11px] text-slate-400 tabular-nums">
+                        {entry.timestamp}
                       </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {state.activities.slice(0, 4).map((act) => (
+                  <li
+                    key={act.id}
+                    className="flex items-start justify-between gap-3 py-3 first:pt-1 last:pb-1"
+                  >
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[#1a73e8] ring-1 ring-blue-200/80">
+                        <Activity className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-bold text-slate-900">
+                          {act.actor}
+                        </p>
+                        <p className="mt-0.5 line-clamp-1 text-xs text-slate-600">
+                          {act.action} {act.target}
+                        </p>
+                      </div>
                     </div>
-
-                    <Progress value={pct} />
+                    <span className="shrink-0 text-[11px] text-slate-400">
+                      {act.timeLabel}
+                    </span>
                   </li>
-                );
-              })}
-            </ul>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
       </div>

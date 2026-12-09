@@ -8,12 +8,12 @@
 
   --bx-accent: #1a73e8;
   --bx-accent-hover: #1557b0;
-  --bx-accent-soft: #e8f0fe;
-  --bx-accent-soft-text: #174ea6;
+  --bx-accent-soft: #e6f0ff;
+  --bx-accent-soft-text: #1d4ed8;
   --bx-accent-border: #bfdbfe;
-  --bx-surface-tint: #f4f8ff;
+  --bx-surface-tint: #eef5ff;
 
-  --background: #f8fafc;
+  --background: #f4f7fc;
   --foreground: #0f172a;
   --card: #ffffff;
   --card-foreground: #0f172a;
@@ -21,7 +21,7 @@
   --popover-foreground: #0f172a;
   --primary: var(--bx-accent);
   --primary-foreground: #ffffff;
-  --secondary: #f1f5f9;
+  --secondary: #eef4ff;
   --secondary-foreground: #0f172a;
   --muted: #f1f5f9;
   --muted-foreground: #475569;
@@ -31,98 +31,17 @@
   --border: #e2e8f0;
   --input: #cbd5e1;
   --ring: var(--bx-accent);
-  --radius: 0.625rem;
+  --radius: 0.75rem;
 }
 
-/* Unique curated WCAG-AA color palette per page */
-[data-page="dashboard"] {
+/* Unified Build-X institutional light-blue palette across every module */
+[data-page] {
   --bx-accent: #1a73e8;
   --bx-accent-hover: #1557b0;
-  --bx-accent-soft: #e8f0fe;
-  --bx-accent-soft-text: #174ea6;
+  --bx-accent-soft: #e6f0ff;
+  --bx-accent-soft-text: #1d4ed8;
   --bx-accent-border: #bfdbfe;
-  --bx-surface-tint: #f4f8ff;
-}
-
-[data-page="students"] {
-  --bx-accent: #4338ca;
-  --bx-accent-hover: #3730a3;
-  --bx-accent-soft: #eef2ff;
-  --bx-accent-soft-text: #312e81;
-  --bx-accent-border: #c7d2fe;
-  --bx-surface-tint: #f5f7ff;
-}
-
-[data-page="departments"] {
-  --bx-accent: #0f766e;
-  --bx-accent-hover: #115e59;
-  --bx-accent-soft: #f0fdfa;
-  --bx-accent-soft-text: #115e59;
-  --bx-accent-border: #99f6e4;
-  --bx-surface-tint: #f2fcfa;
-}
-
-[data-page="principals"] {
-  --bx-accent: #6d28d9;
-  --bx-accent-hover: #5b21b6;
-  --bx-accent-soft: #f5f3ff;
-  --bx-accent-soft-text: #4c1d95;
-  --bx-accent-border: #ddd6fe;
-  --bx-surface-tint: #f8f5ff;
-}
-
-[data-page="projects"] {
-  --bx-accent: #c2410c;
-  --bx-accent-hover: #9a3412;
-  --bx-accent-soft: #fff7ed;
-  --bx-accent-soft-text: #9a3412;
-  --bx-accent-border: #fed7aa;
-  --bx-surface-tint: #fffaf5;
-}
-
-[data-page="reports"] {
-  --bx-accent: #047857;
-  --bx-accent-hover: #065f46;
-  --bx-accent-soft: #ecfdf5;
-  --bx-accent-soft-text: #065f46;
-  --bx-accent-border: #a7f3d0;
-  --bx-surface-tint: #f2fcf7;
-}
-
-[data-page="logs"] {
-  --bx-accent: #0e7490;
-  --bx-accent-hover: #155e75;
-  --bx-accent-soft: #ecfeff;
-  --bx-accent-soft-text: #155e75;
-  --bx-accent-border: #a5f3fc;
-  --bx-surface-tint: #f3feff;
-}
-
-[data-page="email"] {
-  --bx-accent: #be123c;
-  --bx-accent-hover: #9f1239;
-  --bx-accent-soft: #fff1f2;
-  --bx-accent-soft-text: #9f1239;
-  --bx-accent-border: #fecdd3;
-  --bx-surface-tint: #fff7f8;
-}
-
-[data-page="tickets"] {
-  --bx-accent: #0369a1;
-  --bx-accent-hover: #075985;
-  --bx-accent-soft: #e0f2fe;
-  --bx-accent-soft-text: #075985;
-  --bx-accent-border: #bae6fd;
-  --bx-surface-tint: #f0f9ff;
-}
-
-[data-page="settings"] {
-  --bx-accent: #334155;
-  --bx-accent-hover: #1e293b;
-  --bx-accent-soft: #f1f5f9;
-  --bx-accent-soft-text: #1e293b;
-  --bx-accent-border: #cbd5e1;
-  --bx-surface-tint: #f8fafc;
+  --bx-surface-tint: #eef5ff;
 }
 
 @layer base {

@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
 import {
   Bell,
   BookOpen,
   Check,
   CheckCheck,
   ChevronDown,
+  Crown,
   LogOut,
   Mail,
   Menu,
@@ -140,47 +142,89 @@ export function TopBar() {
         { label: id },
       ];
     }
+    if (route === '/events') return [base, { label: 'Event Management' }];
+    if (route === '/events/new') {
+      return [base, { label: 'Event Management', path: '/events' }, { label: 'Create Event' }];
+    }
+    if (route === '/events/registrations') {
+      return [base, { label: 'Event Management', path: '/events' }, { label: 'Registrations' }];
+    }
+    if (route === '/events/tasks') {
+      return [base, { label: 'Event Management', path: '/events' }, { label: 'Team & Tasks' }];
+    }
+    if (route === '/events/certificates') {
+      return [
+        base,
+        { label: 'Event Management', path: '/events' },
+        { label: 'Certificate Management' },
+      ];
+    }
+    if (route.startsWith('/events/')) {
+      const id = route.slice('/events/'.length);
+      return [
+        base,
+        { label: 'Event Management', path: '/events' },
+        { label: id },
+      ];
+    }
     if (route === '/settings') return [base, { label: 'Platform Settings' }];
     return [base, { label: 'Page not found' }];
   }, [route, state.projects]);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
+    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
       {/* Primary Bar */}
-      <div className="flex min-h-[72px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        {/* Search Trigger */}
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="flex min-h-[70px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        {/* Left Role Console + Mobile Menu */}
+        <div className="flex min-w-0 items-center gap-3">
           <Button
             type="button"
             variant="outline"
             size="icon"
             onClick={() => setMobileNavOpen(true)}
             aria-label="Open navigation menu"
-            className="h-10 w-10 shrink-0 rounded-lg lg:hidden"
+            className="h-9 w-9 shrink-0 rounded-xl lg:hidden"
           >
             <Menu className="h-5 w-5" />
           </Button>
-          <div role="search" className="w-full max-w-[460px]">
-            <button
-              type="button"
-              onClick={() => setCommandPaletteOpen(true)}
-              aria-label={`Search ${state.settings.general.platformName}`}
-              className="group flex h-10 w-full items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-left transition-colors hover:border-[var(--bx-accent-border)] hover:bg-white focus-visible:outline-2 focus-visible:outline-[var(--bx-accent)] cursor-pointer"
-            >
-              <span className="flex min-w-0 items-center gap-2.5">
-                <Search className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-[var(--bx-accent)]" />
-                <span className="truncate text-[13px] text-slate-500">
-                  <span className="sm:hidden">Search {state.settings.general.platformName}...</span>
-                  <span className="hidden sm:inline">
-                    Search students, projects, departments, or modules...
-                  </span>
+          <Image
+            src="/assets/brand_buildx_x_mark.png"
+            alt={state.settings.general.platformName}
+            width={28}
+            height={28}
+            className="h-7 w-7 shrink-0 object-contain sm:hidden"
+          />
+          <div className="hidden items-center gap-2 sm:flex">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-500 ring-1 ring-amber-200/70">
+              <Crown className="h-4 w-4" />
+            </span>
+            <span className="truncate font-display text-sm font-bold tracking-tight text-slate-900">
+              {realRoleName} Console
+            </span>
+          </div>
+        </div>
+
+        {/* Centered Search Trigger */}
+        <div role="search" className="flex flex-1 justify-center">
+          <button
+            type="button"
+            onClick={() => setCommandPaletteOpen(true)}
+            aria-label={`Search ${state.settings.general.platformName}`}
+            className="group flex h-10 w-full max-w-[440px] items-center justify-between gap-3 rounded-full border border-slate-200/90 bg-[#f4f7fc] px-4 text-left transition-colors hover:border-[var(--bx-accent-border)] hover:bg-white focus-visible:outline-2 focus-visible:outline-[var(--bx-accent)] cursor-pointer"
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <Search className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-[var(--bx-accent)]" />
+              <span className="truncate text-[13px] text-slate-500">
+                <span className="sm:hidden">Search {state.settings.general.platformName}...</span>
+                <span className="hidden sm:inline">
+                  Search students, projects, departments...
                 </span>
               </span>
-              <kbd className="hidden rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500 sm:inline-block">
-                Ctrl K
-              </kbd>
-            </button>
-          </div>
+            </span>
+            <kbd className="hidden rounded-full border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-block">
+              Ctrl K
+            </kbd>
+          </button>
         </div>
 
         {/* Utility Actions */}
@@ -280,11 +324,11 @@ export function TopBar() {
             >
               <AvatarMonogram name={userName} tone="accent" size="sm" />
               <span className="hidden min-w-0 sm:block">
-                <span className="block max-w-[110px] truncate text-xs font-semibold text-slate-900">
-                  {userName}
+                <span className="block max-w-[130px] truncate text-xs font-semibold text-slate-900">
+                  {realRoleName}
                 </span>
                 <span className="block max-w-[130px] truncate text-[11px] text-slate-500">
-                  {realRoleName}
+                  {userName}
                 </span>
               </span>
               <ChevronDown className="hidden h-4 w-4 text-slate-400 sm:block" />
@@ -374,43 +418,45 @@ export function TopBar() {
         </div>
       </div>
 
-      {/* Breadcrumbs */}
-      <div className="flex min-h-[40px] items-center border-t border-slate-100 bg-slate-50/70 px-4 sm:px-6 lg:px-8">
-        <Breadcrumb>
-          <BreadcrumbList className="gap-2 text-xs">
-            {crumbs.map((c, idx) => {
-              const isLast = idx === crumbs.length - 1;
-              return (
-                <React.Fragment key={`${c.label}-${idx}`}>
-                  {idx > 0 && <BreadcrumbSeparator className="text-slate-300" />}
-                  <BreadcrumbItem>
-                    {c.path && !isLast ? (
-                      <BreadcrumbLink
-                        href={c.path}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigate(c.path!);
-                        }}
-                        className="font-medium text-slate-500 hover:text-[var(--bx-accent-soft-text)]"
-                      >
-                        {c.label}
-                      </BreadcrumbLink>
-                    ) : (
-                      <BreadcrumbPage className="font-semibold text-slate-900">
-                        {c.label}
-                      </BreadcrumbPage>
-                    )}
-                  </BreadcrumbItem>
-                </React.Fragment>
-              );
-            })}
-          </BreadcrumbList>
-        </Breadcrumb>
-        <span className="ml-auto hidden text-xs text-slate-500 md:block">
-          Signed in: <span className="font-semibold text-slate-800">{userName}</span> ({realRoleName}
-          {activeRole !== realRoleName ? ` · Preview: ${activeRole}` : ''})
-        </span>
-      </div>
+      {/* Breadcrumbs (shown on subpages to keep dashboard header clean) */}
+      {route !== '/' && (
+        <div className="flex min-h-[38px] items-center border-t border-slate-100 bg-[#f8faff] px-4 sm:px-6 lg:px-8">
+          <Breadcrumb>
+            <BreadcrumbList className="gap-2 text-xs">
+              {crumbs.map((c, idx) => {
+                const isLast = idx === crumbs.length - 1;
+                return (
+                  <React.Fragment key={`${c.label}-${idx}`}>
+                    {idx > 0 && <BreadcrumbSeparator className="text-slate-300" />}
+                    <BreadcrumbItem>
+                      {c.path && !isLast ? (
+                        <BreadcrumbLink
+                          href={c.path}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigate(c.path!);
+                          }}
+                          className="font-medium text-slate-500 hover:text-[var(--bx-accent-soft-text)]"
+                        >
+                          {c.label}
+                        </BreadcrumbLink>
+                      ) : (
+                        <BreadcrumbPage className="font-semibold text-slate-900">
+                          {c.label}
+                        </BreadcrumbPage>
+                      )}
+                    </BreadcrumbItem>
+                  </React.Fragment>
+                );
+              })}
+            </BreadcrumbList>
+          </Breadcrumb>
+          <span className="ml-auto hidden text-xs text-slate-500 md:block">
+            Signed in: <span className="font-semibold text-slate-800">{userName}</span> ({realRoleName}
+            {activeRole !== realRoleName ? ` · Preview: ${activeRole}` : ''})
+          </span>
+        </div>
+      )}
 
       <Dialog open={switchModalOpen} onOpenChange={setSwitchModalOpen}>
         <DialogContent className="sm:max-w-md">

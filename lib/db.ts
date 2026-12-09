@@ -346,6 +346,284 @@ function runMigrations(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+
+  if (!applied.has(2)) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+
+      CREATE TABLE IF NOT EXISTS event_counters (
+        prefix TEXT PRIMARY KEY,
+        last_seq INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS events (
+        id TEXT PRIMARY KEY,
+        event_code TEXT UNIQUE NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        department_code TEXT,
+        eligible_departments_json TEXT NOT NULL,
+        association_name TEXT,
+        eligible_branches_json TEXT NOT NULL,
+        eligibility_mode TEXT NOT NULL,
+        eligibility_notes TEXT,
+        poster_url TEXT,
+        poster_file_name TEXT,
+        event_date TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL,
+        venue TEXT NOT NULL,
+        registration_open_date TEXT NOT NULL,
+        registration_close_date TEXT NOT NULL,
+        max_capacity INTEGER NOT NULL DEFAULT 100,
+        require_approval INTEGER NOT NULL DEFAULT 0,
+        organizer_name TEXT NOT NULL,
+        organizer_email TEXT NOT NULL,
+        contact_info TEXT NOT NULL,
+        instructions TEXT,
+        assigned_admin_ids_json TEXT NOT NULL,
+        assigned_admin_names_json TEXT NOT NULL,
+        certificate_eligibility_rule TEXT NOT NULL DEFAULT 'present_only',
+        default_certificate_template_id TEXT,
+        custom_fields_json TEXT NOT NULL,
+        reminder_config_json TEXT NOT NULL,
+        published_at TEXT,
+        cancelled_reason TEXT,
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_events_status ON events(status);
+      CREATE INDEX IF NOT EXISTS idx_events_date ON events(event_date);
+      CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
+
+      CREATE TABLE IF NOT EXISTS event_registrations (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        registration_ref TEXT UNIQUE NOT NULL,
+        student_id TEXT,
+        student_roll_number TEXT NOT NULL,
+        student_name TEXT NOT NULL,
+        student_email TEXT NOT NULL,
+        student_email_lower TEXT NOT NULL,
+        department_code TEXT NOT NULL,
+        academic_year INTEGER NOT NULL DEFAULT 1,
+        phone TEXT,
+        status TEXT NOT NULL,
+        attendance_status TEXT NOT NULL DEFAULT 'Unmarked',
+        attendance_marked_at TEXT,
+        attendance_marked_by_name TEXT,
+        qr_check_in_token TEXT UNIQUE NOT NULL,
+        certificate_category TEXT,
+        custom_answers_json TEXT,
+        registered_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE,
+        UNIQUE(event_id, student_email_lower)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_event_regs_event ON event_registrations(event_id, status);
+      CREATE INDEX IF NOT EXISTS idx_event_regs_roll ON event_registrations(student_roll_number);
+
+      CREATE TABLE IF NOT EXISTS event_tasks (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        assigned_admin_id TEXT,
+        assigned_admin_name TEXT,
+        assigned_admin_email TEXT,
+        priority TEXT NOT NULL,
+        start_date TEXT NOT NULL,
+        due_date TEXT NOT NULL,
+        status TEXT NOT NULL,
+        completion_notes TEXT,
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_event_tasks_event ON event_tasks(event_id, status);
+      CREATE INDEX IF NOT EXISTS idx_event_tasks_assignee ON event_tasks(assigned_admin_id);
+
+      CREATE TABLE IF NOT EXISTS event_task_activities (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        actor_name TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        action TEXT NOT NULL,
+        previous_value TEXT,
+        new_value TEXT,
+        note TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(task_id) REFERENCES event_tasks(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS event_activities (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        actor_name TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        action TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS certificate_templates (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        background_asset_id TEXT,
+        background_file_name TEXT,
+        background_mime_type TEXT,
+        background_preview_url TEXT,
+        width_pt INTEGER NOT NULL DEFAULT 842,
+        height_pt INTEGER NOT NULL DEFAULT 595,
+        elements_json TEXT NOT NULL,
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS cert_counters (
+        prefix TEXT PRIMARY KEY,
+        last_seq INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS certificates (
+        id TEXT PRIMARY KEY,
+        certificate_code TEXT UNIQUE NOT NULL,
+        event_id TEXT,
+        event_name TEXT NOT NULL,
+        event_date TEXT NOT NULL,
+        template_id TEXT NOT NULL,
+        template_name TEXT,
+        category TEXT NOT NULL,
+        custom_category_label TEXT,
+        registration_id TEXT,
+        recipient_name TEXT NOT NULL,
+        recipient_email TEXT NOT NULL,
+        recipient_email_lower TEXT NOT NULL,
+        roll_number TEXT NOT NULL,
+        department_code TEXT NOT NULL,
+        issuing_organization TEXT NOT NULL,
+        issue_date TEXT NOT NULL,
+        validity_status TEXT NOT NULL DEFAULT 'Valid',
+        revoked_at TEXT,
+        revoked_by_name TEXT,
+        revocation_reason TEXT,
+        distribution_status TEXT NOT NULL,
+        pdf_attachment_id TEXT,
+        verification_url TEXT NOT NULL,
+        custom_fields_json TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_certificates_event ON certificates(event_id);
+      CREATE INDEX IF NOT EXISTS idx_certificates_email ON certificates(recipient_email_lower);
+      CREATE INDEX IF NOT EXISTS idx_certificates_code ON certificates(certificate_code);
+
+      CREATE TABLE IF NOT EXISTS certificate_delivery_logs (
+        id TEXT PRIMARY KEY,
+        certificate_id TEXT NOT NULL,
+        certificate_code TEXT NOT NULL,
+        recipient_email TEXT NOT NULL,
+        delivery_mode TEXT NOT NULL,
+        status TEXT NOT NULL,
+        message TEXT NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        last_attempt_at TEXT NOT NULL,
+        FOREIGN KEY(certificate_id) REFERENCES certificates(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS import_mapping_presets (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        description TEXT,
+        mappings_json TEXT NOT NULL,
+        custom_fields_json TEXT NOT NULL,
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS import_jobs (
+        id TEXT PRIMARY KEY,
+        scope TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        worksheet_name TEXT NOT NULL,
+        total_rows INTEGER NOT NULL,
+        valid_rows INTEGER NOT NULL,
+        invalid_rows INTEGER NOT NULL,
+        duplicate_rows INTEGER NOT NULL,
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS import_job_rows (
+        id TEXT PRIMARY KEY,
+        job_id TEXT NOT NULL,
+        row_number INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        error_message TEXT,
+        payload_json TEXT NOT NULL,
+        FOREIGN KEY(job_id) REFERENCES import_jobs(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS email_dispatch_batches (
+        id TEXT PRIMARY KEY,
+        subject_template TEXT NOT NULL,
+        body_template TEXT NOT NULL,
+        audience_summary TEXT NOT NULL,
+        total_recipients INTEGER NOT NULL,
+        sent_count INTEGER NOT NULL DEFAULT 0,
+        failed_count INTEGER NOT NULL DEFAULT 0,
+        queued_count INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL,
+        delivery_mode TEXT NOT NULL,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS email_dispatch_items (
+        id TEXT PRIMARY KEY,
+        batch_id TEXT NOT NULL,
+        recipient_name TEXT NOT NULL,
+        recipient_email TEXT NOT NULL,
+        rendered_subject TEXT NOT NULL,
+        rendered_body TEXT NOT NULL,
+        status TEXT NOT NULL,
+        error_message TEXT,
+        retry_count INTEGER NOT NULL DEFAULT 0,
+        last_attempt_at TEXT,
+        FOREIGN KEY(batch_id) REFERENCES email_dispatch_batches(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_email_dispatch_items_batch ON email_dispatch_items(batch_id, status);
+
+      INSERT INTO schema_migrations (version, name, applied_at)
+      VALUES (2, 'events_certificates_and_import_engine', '${nowStamp()}');
+
+      COMMIT;
+    `);
+  }
 }
 
 export function allocateNextTicketNumber(db: DatabaseSync): string {
@@ -360,6 +638,50 @@ export function allocateNextTicketNumber(db: DatabaseSync): string {
     db.prepare('INSERT INTO ticket_counters (prefix, last_seq) VALUES (?, ?)').run('BX-TKT', nextSeq);
   }
   return formatTicketNumber(nextSeq);
+}
+
+export function allocateNextEventCode(db: DatabaseSync): string {
+  const existing = db
+    .prepare('SELECT last_seq FROM event_counters WHERE prefix = ?')
+    .get('BX-EVT') as { last_seq: number } | undefined;
+
+  const nextSeq = existing ? existing.last_seq + 1 : 101;
+  if (existing) {
+    db.prepare('UPDATE event_counters SET last_seq = ? WHERE prefix = ?').run(nextSeq, 'BX-EVT');
+  } else {
+    db.prepare('INSERT INTO event_counters (prefix, last_seq) VALUES (?, ?)').run('BX-EVT', nextSeq);
+  }
+  return `BX-EVT-${String(nextSeq).padStart(4, '0')}`;
+}
+
+export function allocateNextRegistrationRef(db: DatabaseSync): string {
+  const existing = db
+    .prepare('SELECT last_seq FROM event_counters WHERE prefix = ?')
+    .get('BX-REG') as { last_seq: number } | undefined;
+
+  const nextSeq = existing ? existing.last_seq + 1 : 1001;
+  if (existing) {
+    db.prepare('UPDATE event_counters SET last_seq = ? WHERE prefix = ?').run(nextSeq, 'BX-REG');
+  } else {
+    db.prepare('INSERT INTO event_counters (prefix, last_seq) VALUES (?, ?)').run('BX-REG', nextSeq);
+  }
+  return `BX-REG-${String(nextSeq).padStart(5, '0')}`;
+}
+
+export function allocateNextCertificateCode(db: DatabaseSync): string {
+  const year = new Date().getFullYear();
+  const prefix = `BX-CERT-${year}`;
+  const existing = db
+    .prepare('SELECT last_seq FROM cert_counters WHERE prefix = ?')
+    .get(prefix) as { last_seq: number } | undefined;
+
+  const nextSeq = existing ? existing.last_seq + 1 : 1001;
+  if (existing) {
+    db.prepare('UPDATE cert_counters SET last_seq = ? WHERE prefix = ?').run(nextSeq, prefix);
+  } else {
+    db.prepare('INSERT INTO cert_counters (prefix, last_seq) VALUES (?, ?)').run(prefix, nextSeq);
+  }
+  return `${prefix}-${String(nextSeq).padStart(5, '0')}`;
 }
 
 function cloneInitialState(): BuildXState {
@@ -652,6 +974,19 @@ function seedInitialDataIfNeeded(db: DatabaseSync): void {
     seedInitialTickets(db, state);
     db.prepare('INSERT INTO app_state_kv (key, value_json, updated_at) VALUES (?, ?, ?)').run(
       'tickets_seeded_v1',
+      JSON.stringify({ seededAt: nowStamp() }),
+      nowStamp(),
+    );
+  }
+
+  const eventsSeeded = db
+    .prepare('SELECT value_json FROM app_state_kv WHERE key = ?')
+    .get('events_seeded_v2') as { value_json: string } | undefined;
+
+  if (!eventsSeeded) {
+    seedInitialEventsAndCertificates(db, state);
+    db.prepare('INSERT INTO app_state_kv (key, value_json, updated_at) VALUES (?, ?, ?)').run(
+      'events_seeded_v2',
       JSON.stringify({ seededAt: nowStamp() }),
       nowStamp(),
     );
@@ -1318,6 +1653,727 @@ export function seedInitialTickets(db: DatabaseSync, state: BuildXState): void {
         m.createdAt,
       );
     });
+  }
+}
+
+export function seedInitialEventsAndCertificates(db: DatabaseSync, state: BuildXState): void {
+  const existingCountRow = db
+    .prepare('SELECT COUNT(*) AS cnt FROM events')
+    .get() as { cnt: number };
+  if (existingCountRow.cnt > 0) return;
+
+  const stamp = nowStamp();
+
+  const defaultTemplates = [
+    {
+      id: 'tpl-cert-classic-blue',
+      name: 'BuildX Institutional Gold & Blue',
+      description: 'Official landscape certificate with Build-X header mark, signature block, and QR verification badge.',
+      elements: [
+        {
+          id: 'el-logo',
+          type: 'logo',
+          label: 'Institution Logo',
+          content: 'BUILD-X INSTITUTIONAL CONSOLE',
+          xPercent: 50,
+          yPercent: 12,
+          widthPercent: 40,
+          heightPercent: 8,
+          fontFamily: 'Helvetica',
+          fontSize: 13,
+          fontWeight: 'bold',
+          color: '#1a73e8',
+          align: 'center',
+        },
+        {
+          id: 'el-heading',
+          type: 'text',
+          label: 'Certificate Title',
+          content: 'CERTIFICATE OF ACHIEVEMENT',
+          xPercent: 50,
+          yPercent: 24,
+          widthPercent: 80,
+          heightPercent: 10,
+          fontFamily: 'Times',
+          fontSize: 30,
+          fontWeight: 'bold',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-type',
+          type: 'placeholder',
+          label: 'Certificate Type',
+          content: '{{certificate_type}}',
+          xPercent: 50,
+          yPercent: 33,
+          widthPercent: 70,
+          heightPercent: 6,
+          fontFamily: 'Helvetica',
+          fontSize: 14,
+          fontWeight: 'bold',
+          color: '#1d4ed8',
+          align: 'center',
+        },
+        {
+          id: 'el-subtitle',
+          type: 'text',
+          label: 'Presentation Line',
+          content: 'THIS IS PROUDLY PRESENTED TO',
+          xPercent: 50,
+          yPercent: 41,
+          widthPercent: 70,
+          heightPercent: 5,
+          fontFamily: 'Helvetica',
+          fontSize: 11,
+          fontWeight: 'normal',
+          color: '#475569',
+          align: 'center',
+        },
+        {
+          id: 'el-name',
+          type: 'placeholder',
+          label: 'Student Name',
+          content: '{{student_name}}',
+          xPercent: 50,
+          yPercent: 49,
+          widthPercent: 80,
+          heightPercent: 10,
+          fontFamily: 'Times',
+          fontSize: 28,
+          fontWeight: 'bold',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-meta',
+          type: 'placeholder',
+          label: 'Roll & Department',
+          content: 'Roll No: {{roll_number}}  |  Department: {{department}}',
+          xPercent: 50,
+          yPercent: 58,
+          widthPercent: 75,
+          heightPercent: 6,
+          fontFamily: 'Helvetica',
+          fontSize: 12,
+          fontWeight: 'normal',
+          color: '#334155',
+          align: 'center',
+        },
+        {
+          id: 'el-event',
+          type: 'placeholder',
+          label: 'Event Citation',
+          content: 'For active contribution in {{event_name}} held on {{event_date}}.',
+          xPercent: 50,
+          yPercent: 67,
+          widthPercent: 82,
+          heightPercent: 8,
+          fontFamily: 'Helvetica',
+          fontSize: 13,
+          fontWeight: 'normal',
+          color: '#1e293b',
+          align: 'center',
+        },
+        {
+          id: 'el-sig',
+          type: 'signature',
+          label: 'Authorized Signatory',
+          content: 'Dr. Raghavendra · Principal, BuildX Campus',
+          xPercent: 26,
+          yPercent: 83,
+          widthPercent: 32,
+          heightPercent: 10,
+          fontFamily: 'Helvetica',
+          fontSize: 11,
+          fontWeight: 'bold',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-qr',
+          type: 'qr',
+          label: 'Verification QR Code',
+          content: '{{certificate_id}}',
+          xPercent: 79,
+          yPercent: 81,
+          widthPercent: 14,
+          heightPercent: 16,
+          fontFamily: 'Courier',
+          fontSize: 9,
+          fontWeight: 'normal',
+          color: '#0f172a',
+          align: 'center',
+        },
+      ],
+    },
+    {
+      id: 'tpl-cert-workshop-clean',
+      name: 'BuildX Modern Workshop Badge',
+      description: 'Clean technical seminar & workshop completion certificate template.',
+      elements: [
+        {
+          id: 'el-w-logo',
+          type: 'logo',
+          label: 'Header Branding',
+          content: 'BUILD-X TECHNICAL COUNCIL',
+          xPercent: 50,
+          yPercent: 13,
+          widthPercent: 50,
+          heightPercent: 7,
+          fontFamily: 'Helvetica',
+          fontSize: 13,
+          fontWeight: 'bold',
+          color: '#1a73e8',
+          align: 'center',
+        },
+        {
+          id: 'el-w-title',
+          type: 'text',
+          label: 'Title',
+          content: 'CERTIFICATE OF COMPLETION',
+          xPercent: 50,
+          yPercent: 25,
+          widthPercent: 80,
+          heightPercent: 9,
+          fontFamily: 'Helvetica',
+          fontSize: 26,
+          fontWeight: 'bold',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-w-name',
+          type: 'placeholder',
+          label: 'Student Name',
+          content: '{{student_name}}',
+          xPercent: 50,
+          yPercent: 45,
+          widthPercent: 78,
+          heightPercent: 9,
+          fontFamily: 'Helvetica',
+          fontSize: 26,
+          fontWeight: 'bold',
+          color: '#1d4ed8',
+          align: 'center',
+        },
+        {
+          id: 'el-w-details',
+          type: 'placeholder',
+          label: 'Student Details',
+          content: '{{roll_number}} · {{department}} · {{email}}',
+          xPercent: 50,
+          yPercent: 55,
+          widthPercent: 80,
+          heightPercent: 6,
+          fontFamily: 'Helvetica',
+          fontSize: 11,
+          fontWeight: 'normal',
+          color: '#475569',
+          align: 'center',
+        },
+        {
+          id: 'el-w-body',
+          type: 'placeholder',
+          label: 'Event Details',
+          content: 'Successfully earned {{certificate_type}} for {{event_name}} ({{event_date}}).',
+          xPercent: 50,
+          yPercent: 65,
+          widthPercent: 82,
+          heightPercent: 8,
+          fontFamily: 'Helvetica',
+          fontSize: 13,
+          fontWeight: 'normal',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-w-sig',
+          type: 'signature',
+          label: 'Organizer Signature',
+          content: 'Surya · Platform Administrator, BuildX',
+          xPercent: 28,
+          yPercent: 83,
+          widthPercent: 32,
+          heightPercent: 10,
+          fontFamily: 'Helvetica',
+          fontSize: 11,
+          fontWeight: 'bold',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-w-qr',
+          type: 'qr',
+          label: 'Verification QR',
+          content: '{{certificate_id}}',
+          xPercent: 78,
+          yPercent: 81,
+          widthPercent: 14,
+          heightPercent: 16,
+          fontFamily: 'Courier',
+          fontSize: 9,
+          fontWeight: 'normal',
+          color: '#0f172a',
+          align: 'center',
+        },
+      ],
+    },
+  ];
+
+  const insertTpl = db.prepare(`
+    INSERT INTO certificate_templates (
+      id, name, description, background_asset_id, background_file_name,
+      background_mime_type, background_preview_url, width_pt, height_pt,
+      elements_json, created_by_id, created_by_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const tpl of defaultTemplates) {
+    insertTpl.run(
+      tpl.id,
+      tpl.name,
+      tpl.description,
+      null,
+      null,
+      null,
+      null,
+      842,
+      595,
+      JSON.stringify(tpl.elements),
+      'usr-super-1',
+      'Surya',
+      stamp,
+      stamp,
+    );
+  }
+
+  const seedEvents = [
+    {
+      id: 'evt-1',
+      eventCode: 'BX-EVT-0098',
+      name: 'BuildX Winter Innovation Hackathon 2026',
+      description: 'Annual 36-hour campus-wide engineering & AI hackathon bringing student builders together to prototype smart campus and healthcare solutions.',
+      category: 'Hackathons',
+      eventType: 'College-Level',
+      status: 'Published',
+      departmentCode: null,
+      eligibleDepartments: state.departments.map((d) => d.code),
+      associationName: 'BuildX Innovation Council',
+      eligibleBranches: [],
+      eligibilityMode: 'all',
+      eligibilityNotes: 'Open to all active undergraduate BuildX students across all departments.',
+      posterUrl: '/assets/project_thumbnail_ai.png',
+      posterFileName: 'project_thumbnail_ai.png',
+      eventDate: '2026-12-22',
+      startTime: '09:00',
+      endTime: '18:00',
+      venue: 'Innovation Hub Auditorium & Labs',
+      registrationOpenDate: '2026-12-01',
+      registrationCloseDate: '2026-12-20',
+      maxCapacity: 250,
+      requireApproval: false,
+      organizerName: 'Ananya',
+      organizerEmail: 'ananya@buildx.edu',
+      contactInfo: 'events@buildx.edu · +91 80 2662 4110',
+      instructions: 'Carry your student ID card and laptop. Teams of 2 to 4 members.',
+      assignedAdminIds: ['usr-adm-1', 'usr-adm-3'],
+      assignedAdminNames: ['Ananya', 'Rakesh'],
+      certificateEligibilityRule: 'present_only',
+      defaultCertificateTemplateId: 'tpl-cert-classic-blue',
+      customFields: [
+        { id: 'cf-team', label: 'Team Name', required: false, placeholder: 'Optional squad name' },
+        { id: 'cf-track', label: 'Problem Track', required: true, placeholder: 'AI / IoT / FinTech' },
+      ],
+      reminderConfig: { hours24: true, hours2: true, onRegistrationOpen: true },
+      publishedAt: '2026-12-01 10:00',
+      createdAt: '2026-11-30 14:00',
+      updatedAt: '2026-12-02 09:30',
+    },
+    {
+      id: 'evt-2',
+      eventCode: 'BX-EVT-0099',
+      name: 'Smart Grid & Embedded Systems Hands-on Workshop',
+      description: 'Intensive one-day hardware prototyping workshop covering ESP32 telemetry, CT sensor calibration, and MQTT cloud pipelines.',
+      category: 'Workshops',
+      eventType: 'Branch-Level',
+      status: 'Published',
+      departmentCode: 'EEE',
+      eligibleDepartments: ['EEE', 'ECE', 'CSM'],
+      associationName: 'IEEE Student Branch',
+      eligibleBranches: ['EEE', 'ECE'],
+      eligibilityMode: 'departments',
+      eligibilityNotes: 'Designed for EEE, ECE, and CSM students working on embedded IoT capstones.',
+      posterUrl: '/assets/project_thumbnail_drone.png',
+      posterFileName: 'project_thumbnail_drone.png',
+      eventDate: '2026-12-18',
+      startTime: '10:00',
+      endTime: '16:30',
+      venue: 'Power Systems Lab, Floor 2',
+      registrationOpenDate: '2026-12-02',
+      registrationCloseDate: '2026-12-16',
+      maxCapacity: 80,
+      requireApproval: true,
+      organizerName: 'Rakesh',
+      organizerEmail: 'rakesh@buildx.edu',
+      contactInfo: 'rakesh@buildx.edu · Ext. 402',
+      instructions: 'Install Arduino IDE / PlatformIO before attending.',
+      assignedAdminIds: ['usr-adm-3'],
+      assignedAdminNames: ['Rakesh'],
+      certificateEligibilityRule: 'present_only',
+      defaultCertificateTemplateId: 'tpl-cert-workshop-clean',
+      customFields: [],
+      reminderConfig: { hours24: true, hours2: false, onRegistrationOpen: true },
+      publishedAt: '2026-12-02 11:00',
+      createdAt: '2026-12-01 15:00',
+      updatedAt: '2026-12-02 11:00',
+    },
+    {
+      id: 'evt-3',
+      eventCode: 'BX-EVT-0100',
+      name: 'National Cybersecurity & Kernel Telemetry Conclave',
+      description: 'Completed institutional symposium covering eBPF observability, zero-trust network architecture, and threat hunting.',
+      category: 'Seminars',
+      eventType: 'Association-Level',
+      status: 'Completed',
+      departmentCode: 'CSC',
+      eligibleDepartments: ['CSC', 'CSE', 'IT', 'CSD', 'CSM'],
+      associationName: 'BuildX Cyber Defense Guild',
+      eligibleBranches: ['CSC', 'CSE', 'IT'],
+      eligibilityMode: 'departments',
+      eligibilityNotes: 'Attendance-verified participants are eligible for e-certificates.',
+      posterUrl: '/assets/project_thumbnail_cybersecurity.png',
+      posterFileName: 'project_thumbnail_cybersecurity.png',
+      eventDate: '2026-11-28',
+      startTime: '09:30',
+      endTime: '16:00',
+      venue: 'Turing Block Seminar Hall',
+      registrationOpenDate: '2026-11-10',
+      registrationCloseDate: '2026-11-26',
+      maxCapacity: 150,
+      requireApproval: false,
+      organizerName: 'Ananya',
+      organizerEmail: 'ananya@buildx.edu',
+      contactInfo: 'cyber@buildx.edu',
+      instructions: 'Formal session completed. Certificates ready for distribution.',
+      assignedAdminIds: ['usr-adm-1'],
+      assignedAdminNames: ['Ananya'],
+      certificateEligibilityRule: 'present_only',
+      defaultCertificateTemplateId: 'tpl-cert-classic-blue',
+      customFields: [],
+      reminderConfig: { hours24: true, hours2: false, onRegistrationOpen: true },
+      publishedAt: '2026-11-10 09:00',
+      createdAt: '2026-11-08 11:00',
+      updatedAt: '2026-11-29 10:00',
+    },
+  ];
+
+  const insertEvent = db.prepare(`
+    INSERT INTO events (
+      id, event_code, name, description, category, event_type, status,
+      department_code, eligible_departments_json, association_name,
+      eligible_branches_json, eligibility_mode, eligibility_notes,
+      poster_url, poster_file_name, event_date, start_time, end_time, venue,
+      registration_open_date, registration_close_date, max_capacity, require_approval,
+      organizer_name, organizer_email, contact_info, instructions,
+      assigned_admin_ids_json, assigned_admin_names_json,
+      certificate_eligibility_rule, default_certificate_template_id,
+      custom_fields_json, reminder_config_json, published_at, cancelled_reason,
+      created_by_id, created_by_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const insertEventActivity = db.prepare(`
+    INSERT INTO event_activities (id, event_id, actor_name, actor_role, action, summary, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const ev of seedEvents) {
+    insertEvent.run(
+      ev.id,
+      ev.eventCode,
+      ev.name,
+      ev.description,
+      ev.category,
+      ev.eventType,
+      ev.status,
+      ev.departmentCode,
+      JSON.stringify(ev.eligibleDepartments),
+      ev.associationName,
+      JSON.stringify(ev.eligibleBranches),
+      ev.eligibilityMode,
+      ev.eligibilityNotes,
+      ev.posterUrl,
+      ev.posterFileName,
+      ev.eventDate,
+      ev.startTime,
+      ev.endTime,
+      ev.venue,
+      ev.registrationOpenDate,
+      ev.registrationCloseDate,
+      ev.maxCapacity,
+      ev.requireApproval ? 1 : 0,
+      ev.organizerName,
+      ev.organizerEmail,
+      ev.contactInfo,
+      ev.instructions,
+      JSON.stringify(ev.assignedAdminIds),
+      JSON.stringify(ev.assignedAdminNames),
+      ev.certificateEligibilityRule,
+      ev.defaultCertificateTemplateId,
+      JSON.stringify(ev.customFields),
+      JSON.stringify(ev.reminderConfig),
+      ev.publishedAt,
+      null,
+      'usr-super-1',
+      'Surya',
+      ev.createdAt,
+      ev.updatedAt,
+    );
+
+    insertEventActivity.run(
+      `evact-${ev.id}-1`,
+      ev.id,
+      'Surya',
+      'Super Admin',
+      'Event Created',
+      `Created ${ev.eventType} "${ev.name}" (${ev.eventCode}).`,
+      ev.createdAt,
+    );
+    if (ev.publishedAt) {
+      insertEventActivity.run(
+        `evact-${ev.id}-2`,
+        ev.id,
+        'Surya',
+        'Super Admin',
+        'Event Published',
+        `Published event "${ev.name}" to eligible audience.`,
+        ev.publishedAt,
+      );
+    }
+  }
+
+  db.prepare('INSERT OR REPLACE INTO event_counters (prefix, last_seq) VALUES (?, ?)').run('BX-EVT', 100);
+
+  // Seed registrations using real students from state.students
+  const insertReg = db.prepare(`
+    INSERT INTO event_registrations (
+      id, event_id, registration_ref, student_id, student_roll_number,
+      student_name, student_email, student_email_lower, department_code,
+      academic_year, phone, status, attendance_status, attendance_marked_at,
+      attendance_marked_by_name, qr_check_in_token, certificate_category,
+      custom_answers_json, registered_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const sampleStudents = state.students.slice(0, 8);
+  let regSeq = 1001;
+  sampleStudents.forEach((stu, idx) => {
+    // Register first 5 in Completed evt-3 (4 Present, 1 Absent)
+    if (idx < 5) {
+      const ref = `BX-REG-${String(regSeq++).padStart(5, '0')}`;
+      const isPresent = idx < 4;
+      insertReg.run(
+        `reg-seed-3-${idx + 1}`,
+        'evt-3',
+        ref,
+        stu.id,
+        stu.studentId,
+        stu.name,
+        stu.email,
+        stu.email.toLowerCase(),
+        stu.departmentCode,
+        stu.year,
+        stu.phone ?? null,
+        'Confirmed',
+        isPresent ? 'Present' : 'Absent',
+        '2026-11-28 09:45',
+        'Ananya',
+        `qr-evt3-${stu.studentId.toLowerCase()}`,
+        idx === 0 ? 'Winner Certificate' : 'Participation Certificate',
+        null,
+        '2026-11-14 10:15',
+        '2026-11-28 09:45',
+      );
+    }
+    // Register 6 students in evt-1 Hackathon
+    if (idx < 6) {
+      const ref = `BX-REG-${String(regSeq++).padStart(5, '0')}`;
+      insertReg.run(
+        `reg-seed-1-${idx + 1}`,
+        'evt-1',
+        ref,
+        stu.id,
+        stu.studentId,
+        stu.name,
+        stu.email,
+        stu.email.toLowerCase(),
+        stu.departmentCode,
+        stu.year,
+        stu.phone ?? null,
+        'Confirmed',
+        'Unmarked',
+        null,
+        null,
+        `qr-evt1-${stu.studentId.toLowerCase()}`,
+        'Participation Certificate',
+        JSON.stringify({ 'Problem Track': idx % 2 === 0 ? 'AI & Campus' : 'Smart IoT' }),
+        '2026-12-03 11:20',
+        '2026-12-03 11:20',
+      );
+    }
+  });
+  db.prepare('INSERT OR REPLACE INTO event_counters (prefix, last_seq) VALUES (?, ?)').run('BX-REG', regSeq - 1);
+
+  // Seed sample tasks for Team & Tasks
+  const insertTask = db.prepare(`
+    INSERT INTO event_tasks (
+      id, event_id, title, description, assigned_admin_id, assigned_admin_name,
+      assigned_admin_email, priority, start_date, due_date, status,
+      completion_notes, created_by_id, created_by_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  insertTask.run(
+    'tsk-1',
+    'evt-1',
+    'Finalize Hackathon Jury Panel & Problem Statements',
+    'Confirm external industry mentors and publish evaluation rubrics for AI & IoT tracks.',
+    'usr-adm-1',
+    'Ananya',
+    'ananya@buildx.edu',
+    'High',
+    '2026-12-02',
+    '2026-12-16',
+    'In Progress',
+    '3 of 5 mentors confirmed.',
+    'usr-super-1',
+    'Surya',
+    '2026-12-02 10:00',
+    '2026-12-05 14:00',
+  );
+  insertTask.run(
+    'tsk-2',
+    'evt-2',
+    'Prepare ESP32 Sensor Kits & Lab Benches',
+    'Test 40 sensor kits and verify Wi-Fi credentials in Power Systems Lab Floor 2.',
+    'usr-adm-3',
+    'Rakesh',
+    'rakesh@buildx.edu',
+    'Normal',
+    '2026-12-03',
+    '2026-12-15',
+    'Assigned',
+    null,
+    'usr-super-1',
+    'Surya',
+    '2026-12-03 09:30',
+    '2026-12-03 09:30',
+  );
+  insertTask.run(
+    'tsk-3',
+    'evt-3',
+    'Verify Attendance & Issue Conclave Certificates',
+    'Generate e-certificates for Present participants and trigger distribution.',
+    'usr-adm-1',
+    'Ananya',
+    'ananya@buildx.edu',
+    'Normal',
+    '2026-11-28',
+    '2026-12-02',
+    'Completed',
+    'Attendance finalized cleanly on Nov 28.',
+    'usr-super-1',
+    'Surya',
+    '2026-11-28 17:00',
+    '2026-11-29 12:00',
+  );
+
+  // Seed default Import Mapping Presets
+  const insertPreset = db.prepare(`
+    INSERT INTO import_mapping_presets (
+      id, name, scope, description, mappings_json, custom_fields_json,
+      created_by_id, created_by_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const seedPresets = [
+    {
+      id: 'imp-preset-student',
+      name: 'Student Contact Format',
+      scope: 'shared',
+      description: 'Standard student directory export with Name, Email, Roll Number, Department, Phone.',
+      mappings: [
+        { sourceColumnIndex: 0, sourceHeader: 'Student Name', destinationKey: 'name', destinationLabel: 'Student Name', order: 0 },
+        { sourceColumnIndex: 1, sourceHeader: 'Email', destinationKey: 'email', destinationLabel: 'Recipient Email', order: 1 },
+        { sourceColumnIndex: 2, sourceHeader: 'Roll Number', destinationKey: 'roll_number', destinationLabel: 'Roll Number', order: 2 },
+        { sourceColumnIndex: 3, sourceHeader: 'Department', destinationKey: 'department', destinationLabel: 'Department', order: 3 },
+        { sourceColumnIndex: 4, sourceHeader: 'Phone', destinationKey: 'phone', destinationLabel: 'Phone Number', order: 4 },
+      ],
+    },
+    {
+      id: 'imp-preset-faculty',
+      name: 'Faculty Contact Format',
+      scope: 'bulk_email',
+      description: 'Faculty & HOD outreach spreadsheet mapping.',
+      mappings: [
+        { sourceColumnIndex: 0, sourceHeader: 'Faculty Name', destinationKey: 'name', destinationLabel: 'Full Name', order: 0 },
+        { sourceColumnIndex: 1, sourceHeader: 'Mail ID', destinationKey: 'email', destinationLabel: 'Recipient Email', order: 1 },
+        { sourceColumnIndex: 2, sourceHeader: 'Department', destinationKey: 'department', destinationLabel: 'Department', order: 2 },
+        { sourceColumnIndex: 3, sourceHeader: 'Contact Number', destinationKey: 'phone', destinationLabel: 'Phone Number', order: 3 },
+      ],
+    },
+    {
+      id: 'imp-preset-event-part',
+      name: 'Event Participants Format',
+      scope: 'shared',
+      description: 'External or cross-campus event participant roster.',
+      mappings: [
+        { sourceColumnIndex: 0, sourceHeader: 'Full Name', destinationKey: 'name', destinationLabel: 'Student Name', order: 0 },
+        { sourceColumnIndex: 1, sourceHeader: 'Email Address', destinationKey: 'email', destinationLabel: 'Recipient Email', order: 1 },
+        { sourceColumnIndex: 2, sourceHeader: 'Roll No', destinationKey: 'roll_number', destinationLabel: 'Roll Number', order: 2 },
+        { sourceColumnIndex: 3, sourceHeader: 'Department', destinationKey: 'department', destinationLabel: 'Department', order: 3 },
+      ],
+    },
+    {
+      id: 'imp-preset-guest',
+      name: 'External Guest Format',
+      scope: 'bulk_email',
+      description: 'Industry mentors, judges, and guest speakers.',
+      mappings: [
+        { sourceColumnIndex: 0, sourceHeader: 'Name', destinationKey: 'name', destinationLabel: 'Full Name', order: 0 },
+        { sourceColumnIndex: 1, sourceHeader: 'Email', destinationKey: 'email', destinationLabel: 'Recipient Email', order: 1 },
+        { sourceColumnIndex: 2, sourceHeader: 'Phone', destinationKey: 'phone', destinationLabel: 'Phone Number', order: 2 },
+      ],
+    },
+    {
+      id: 'imp-preset-cert',
+      name: 'Certificate Data Format',
+      scope: 'certificates',
+      description: 'Participant list for bulk PDF certificate generation with custom category.',
+      mappings: [
+        { sourceColumnIndex: 0, sourceHeader: 'Student Name', destinationKey: 'name', destinationLabel: 'Student Name', order: 0 },
+        { sourceColumnIndex: 1, sourceHeader: 'Email', destinationKey: 'email', destinationLabel: 'Recipient Email', order: 1 },
+        { sourceColumnIndex: 2, sourceHeader: 'Roll Number', destinationKey: 'roll_number', destinationLabel: 'Roll Number', order: 2 },
+        { sourceColumnIndex: 3, sourceHeader: 'Department', destinationKey: 'department', destinationLabel: 'Department', order: 3 },
+        { sourceColumnIndex: 4, sourceHeader: 'Category', destinationKey: 'certificate_category', destinationLabel: 'Certificate Category', order: 4 },
+      ],
+    },
+  ];
+
+  for (const p of seedPresets) {
+    insertPreset.run(
+      p.id,
+      p.name,
+      p.scope,
+      p.description,
+      JSON.stringify(p.mappings),
+      JSON.stringify([]),
+      'usr-super-1',
+      'Surya',
+      stamp,
+      stamp,
+    );
   }
 }
 

@@ -1,15 +1,23 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Image from 'next/image';
 import {
   ArrowLeft,
+  Check,
+  Clock,
   Download,
   ExternalLink,
   Eye,
   FileText,
+  History,
+  MessageSquare,
+  RotateCcw,
   ShieldCheck,
   Ticket as TicketIcon,
   Upload,
+  Users,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -28,15 +36,25 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input, Label, Separator, Textarea } from '@/components/ui/input-primitives';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBuildX } from '@/context/BuildXContext';
 import { formatDisplayDate, getProjectVerificationRecords } from '@/lib/analytics';
-import { AvatarMonogram, EmptyState, StatusTag } from '@/components/common/UiPrimitives';
+import {
+  AvatarMonogram,
+  EmptyState,
+  resolveProjectThumbnail,
+  StatusTag,
+} from '@/components/common/UiPrimitives';
 import { ProjectDecisionEmailModal } from '@/components/modals/ProjectDecisionEmailModal';
 import type { ProjectDocument, ProjectStatus, TicketRecord } from '@/types/buildx';
+
+type DetailTab = 'details' | 'documents' | 'team' | 'history';
 
 export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const { state, navigate, addProjectComment, submitProjectRevision, showToast } = useBuildX();
   const isStudent = state.currentUser?.role === 'student';
+
+  const [activeTab, setActiveTab] = useState<DetailTab>('details');
   const [commentText, setCommentText] = useState('');
   const [postingComment, setPostingComment] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<ProjectDocument | null>(null);
@@ -62,13 +80,14 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       })
       .catch(() => undefined);
   }, [project]);
+
   const verificationRecord = project
     ? (getProjectVerificationRecords([project])[0] ?? null)
     : null;
 
   if (!project) {
     return (
-      <Card className="shadow-none">
+      <Card>
         <EmptyState
           title="Project submission not found"
           description="The requested submission could not be located."
@@ -78,6 +97,16 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       </Card>
     );
   }
+
+  const thumbnail = resolveProjectThumbnail(project.category, project.title);
+  const teamMembers = [
+    { name: project.studentName, studentId: project.studentId, role: 'Project Lead' },
+    ...(project.contributors ?? []).map((c) => ({
+      name: c.name,
+      studentId: c.studentId,
+      role: c.role || 'Team Member',
+    })),
+  ];
 
   const handleDownload = (doc: ProjectDocument) => {
     const a = document.createElement('a');
@@ -95,212 +124,368 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     setPostingComment(true);
     const ok = await addProjectComment(project.id, commentText);
     setPostingComment(false);
-    if (ok) {
-      setCommentText('');
-    }
+    if (ok) setCommentText('');
   };
 
   return (
-    <div className="space-y-6">
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={() => navigate('/projects')}
-        className="gap-1.5 px-2 text-xs text-slate-600"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Back to approvals
-      </Button>
+    <div className="space-y-5">
+      {/* Top Back & Status Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => navigate('/projects')}
+            className="gap-1.5 bg-white text-xs"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Approvals
+          </Button>
+          <h1 className="font-display text-lg font-bold text-slate-900 sm:text-xl">
+            Project Review Details
+          </h1>
+        </div>
+        <StatusTag status={project.status} />
+      </div>
 
-      <Card className="bx-page-banner border shadow-none">
-        <CardContent className="flex flex-col gap-4 p-6 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5 text-xs">
-              <StatusTag status={project.status} />
-              <span className="font-mono text-slate-600">ID: {project.code}</span>
+      {/* Hero Summary Card matching Reference Collage */}
+      <Card className="overflow-hidden border-blue-200/70 bg-gradient-to-r from-[#f4f8ff] via-white to-[#eef5ff] py-0">
+        <CardContent className="flex flex-col gap-5 p-5 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="relative h-28 w-44 shrink-0 overflow-hidden rounded-xl border border-blue-100 bg-white shadow-xs">
+              <Image
+                src={thumbnail}
+                alt={project.title}
+                width={314}
+                height={170}
+                className="h-full w-full object-cover"
+              />
             </div>
-            <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900">
-              {project.title}
-            </h1>
+            <div className="min-w-0 space-y-2">
+              <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+                {project.title}
+              </h2>
+              <p className="line-clamp-2 max-w-2xl text-xs leading-relaxed text-slate-600">
+                {project.abstract}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
+                <span className="rounded-full border border-blue-200/80 bg-[#e6f0ff] px-2.5 py-0.5 font-semibold text-[#1d4ed8]">
+                  {project.category}
+                </span>
+                <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-semibold text-slate-700">
+                  {project.departmentCode}
+                </span>
+                <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-medium text-slate-600">
+                  {teamMembers.length > 1 ? 'Team Project' : 'Individual Project'}
+                </span>
+              </div>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setRevisionOpen(true)}
-              className="gap-1.5 bg-white text-xs"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Upload Revision
-            </Button>
-            {!isStudent && (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setDecisionStatus('Under Review')}
-                  className="bg-white text-xs"
-                >
-                  Mark under review
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setDecisionStatus('Revision Required')}
-                  className="bg-white text-xs"
-                >
-                  Request revision
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  onClick={() => setDecisionStatus('Rejected')}
-                  className="text-xs"
-                >
-                  Reject
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => setDecisionStatus('Approved')}
-                  className="text-xs"
-                >
-                  Approve
-                </Button>
-              </>
-            )}
+
+          <div className="flex shrink-0 flex-row gap-6 border-t border-blue-100/80 pt-3 text-xs md:flex-col md:gap-2.5 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Submitted On</p>
+              <p className="mt-0.5 font-semibold text-slate-900 tabular-nums">
+                {formatDisplayDate(project.submittedDate)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Project ID</p>
+              <p className="mt-0.5 font-mono font-bold text-[#1d4ed8]">{project.code}</p>
+            </div>
           </div>
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
-          <Card className="shadow-none">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-slate-900">Abstract</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm leading-relaxed text-slate-600">{project.abstract}</p>
-            </CardContent>
-          </Card>
+      {/* Main Content Grid */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Left Column: Tabbed Review Workspace */}
+        <div className="space-y-5 lg:col-span-8">
+          <Card className="overflow-hidden py-0">
+            <div className="px-5 pt-2">
+              <Tabs
+                value={activeTab}
+                onValueChange={(v) => setActiveTab(v as DetailTab)}
+              >
+                <TabsList>
+                  <TabsTrigger value="details">
+                    <FileText className="h-3.5 w-3.5" />
+                    Project Details
+                  </TabsTrigger>
+                  <TabsTrigger value="documents">
+                    <Download className="h-3.5 w-3.5" />
+                    Documents
+                    <span className="rounded-full bg-[#e6f0ff] px-2 py-0.5 text-[11px] font-semibold text-[#1d4ed8] tabular-nums">
+                      {project.documents.length}
+                    </span>
+                  </TabsTrigger>
+                  <TabsTrigger value="team">
+                    <Users className="h-3.5 w-3.5" />
+                    Team Members
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+                      {teamMembers.length}
+                    </span>
+                  </TabsTrigger>
+                  <TabsTrigger value="history">
+                    <History className="h-3.5 w-3.5" />
+                    Review History
+                  </TabsTrigger>
+                </TabsList>
 
-          <Card className="shadow-none">
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Submitted documents
-              </CardTitle>
-              <span className="text-xs text-slate-500 tabular-nums">
-                {project.documents.length} file(s) attached
-              </span>
-            </CardHeader>
-            <CardContent>
-              <ul className="divide-y divide-slate-100">
-                {project.documents.map((doc) => (
-                  <li
-                    key={doc.id}
-                    className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
-                        <FileText className="h-4 w-4" />
+                <TabsContent value="details" className="space-y-5 p-5">
+                  <div className="space-y-2">
+                    <h3 className="font-display text-sm font-bold text-slate-900">Abstract</h3>
+                    <p className="rounded-xl border border-slate-100 bg-[#f8faff] p-4 text-xs leading-relaxed text-slate-700 sm:text-sm">
+                      {project.abstract}
+                    </p>
+                  </div>
+
+                  <Separator />
+
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="flex items-center gap-2 font-display text-sm font-bold text-slate-900">
+                        <MessageSquare className="h-4 w-4 text-[#1a73e8]" />
+                        Reviewer Comments
+                      </h3>
+                      <span className="text-[11px] text-slate-500">
+                        Visible to student &amp; supervisor
                       </span>
-                      <div>
-                        <p className="text-xs font-semibold text-slate-900">{doc.name}</p>
-                        <p className="text-[11px] text-slate-500 tabular-nums">
-                          {doc.sizeLabel} · {doc.pages} pages
-                        </p>
+                    </div>
+
+                    {project.comments.length > 0 ? (
+                      <ul className="space-y-2.5">
+                        {project.comments.map((c) => (
+                          <li
+                            key={c.id}
+                            className="rounded-xl border border-slate-200/80 bg-[#f8faff] p-3.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-slate-900">
+                                {c.author} ·{' '}
+                                <span className="font-normal text-slate-500">{c.role}</span>
+                              </span>
+                              <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                                {c.timestamp}
+                              </span>
+                            </div>
+                            <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
+                              {c.text}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                        No reviewer feedback comments yet.
+                      </p>
+                    )}
+
+                    <form onSubmit={handlePostComment} className="space-y-2.5 pt-1">
+                      <Label htmlFor="review-comment" className="text-xs">
+                        Add Reviewer Comment
+                      </Label>
+                      <Textarea
+                        id="review-comment"
+                        rows={3}
+                        value={commentText}
+                        onChange={(e) => setCommentText(e.target.value)}
+                        placeholder="Write feedback for the student or supervisor…"
+                      />
+                      <div className="flex justify-end">
+                        <Button
+                          type="submit"
+                          disabled={!commentText.trim() || postingComment}
+                          className="text-xs"
+                        >
+                          {postingComment ? 'Posting…' : 'Post Comment'}
+                        </Button>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={`Preview ${doc.name}`}
-                        onClick={() => setPreviewDoc(doc)}
-                        className="gap-1.5 text-xs"
+                    </form>
+                  </div>
+                </TabsContent>
+
+                <TabsContent value="documents" className="space-y-4 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-slate-500">
+                      {project.documents.length} submitted file(s) attached to {project.code}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setRevisionOpen(true)}
+                      className="gap-1.5 text-xs"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      Upload Revision
+                    </Button>
+                  </div>
+
+                  <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
+                    {project.documents.map((doc) => (
+                      <li
+                        key={doc.id}
+                        className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
                       >
-                        <Eye className="h-3.5 w-3.5" />
-                        Preview
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={`Download ${doc.name}`}
-                        onClick={() => handleDownload(doc)}
-                        className="gap-1.5 text-xs"
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#eef5ff] text-[#1a73e8]">
+                            <FileText className="h-4 w-4" />
+                          </span>
+                          <div>
+                            <p className="text-xs font-semibold text-slate-900">{doc.name}</p>
+                            <p className="text-[11px] text-slate-500 tabular-nums">
+                              {doc.sizeLabel} · {doc.pages} pages
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Preview ${doc.name}`}
+                            onClick={() => setPreviewDoc(doc)}
+                            className="gap-1.5 text-xs"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            Preview
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Download ${doc.name}`}
+                            onClick={() => handleDownload(doc)}
+                            className="gap-1.5 text-xs"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Download
+                          </Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </TabsContent>
+
+                <TabsContent value="team" className="p-5">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {teamMembers.map((m) => (
+                      <div
+                        key={m.studentId + m.name}
+                        className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-[#f8faff] p-3.5"
                       >
-                        <Download className="h-3.5 w-3.5" />
-                        Download
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
+                        <AvatarMonogram name={m.name} size="md" tone="accent" />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold text-slate-900">{m.name}</p>
+                          <p className="font-mono text-[11px] text-slate-500">{m.studentId}</p>
+                          <span className="mt-1 inline-block rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1d4ed8] ring-1 ring-blue-100">
+                            {m.role}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </TabsContent>
+
+                <TabsContent value="history" className="p-5">
+                  <ul className="space-y-3">
+                    {project.history.map((item) => (
+                      <li
+                        key={item.id}
+                        className="rounded-xl border border-slate-200/80 bg-[#f8faff] p-3.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-slate-900">{item.action}</span>
+                          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                            {item.timestamp}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500">by {item.actor}</p>
+                        {item.note && <p className="mt-1.5 text-xs text-slate-700">{item.note}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                </TabsContent>
+              </Tabs>
+            </div>
           </Card>
 
-          <Card className="shadow-none">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Review comments
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Comments are visible to the student and supervisor.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {project.comments.length > 0 && (
-                <ul className="mb-4 space-y-3">
-                  {project.comments.map((c) => (
-                    <li
-                      key={c.id}
-                      className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-900">
-                          {c.author} · <span className="font-normal text-slate-500">{c.role}</span>
-                        </span>
-                        <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                          {c.timestamp}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-slate-700">{c.text}</p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <form onSubmit={handlePostComment} className="space-y-3">
-                <Label htmlFor="review-comment" className="text-xs">
-                  Add a comment
-                </Label>
-                <Textarea
-                  id="review-comment"
-                  rows={3}
-                  value={commentText}
-                  onChange={(e) => setCommentText(e.target.value)}
-                  placeholder="Write feedback for the student…"
-                />
+          {/* Persistent Review Action Bar */}
+          <Card className="border-blue-200/70 bg-[#f7faff] py-0">
+            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="font-display text-sm font-bold text-slate-900">Review Action</p>
+                <p className="text-xs text-slate-500">
+                  {isStudent
+                    ? 'Submit a revised project document for admin review.'
+                    : 'Record an institutional verification decision or upload a revision.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
-                  type="submit"
-                  disabled={!commentText.trim() || postingComment}
-                  className="text-xs"
+                  type="button"
+                  variant="outline"
+                  onClick={() => setRevisionOpen(true)}
+                  className="gap-1.5 bg-white text-xs"
                 >
-                  {postingComment ? 'Posting…' : 'Post comment'}
+                  <Upload className="h-3.5 w-3.5" />
+                  Upload Revision
                 </Button>
-              </form>
+                {!isStudent && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setDecisionStatus('Under Review')}
+                      className="gap-1.5 bg-white text-xs"
+                    >
+                      <Clock className="h-3.5 w-3.5" />
+                      Under Review
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => setDecisionStatus('Approved')}
+                      className="gap-1.5 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      Approve
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => setDecisionStatus('Revision Required')}
+                      className="gap-1.5 bg-[#1a73e8] text-xs text-white hover:bg-[#1557b0]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Request Revision
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      onClick={() => setDecisionStatus('Rejected')}
+                      className="gap-1.5 text-xs"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Reject
+                    </Button>
+                  </>
+                )}
+              </div>
             </CardContent>
           </Card>
         </div>
 
-        <div className="space-y-6">
-          <Card className="shadow-none">
+        {/* Right Column: Metadata, Linked Ticket, Verification Record */}
+        <div className="space-y-5 lg:col-span-4">
+          <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Project information
+              <CardTitle className="font-display text-sm font-bold text-slate-900">
+                Project Information
               </CardTitle>
+              <CardDescription className="text-xs">
+                Submission metadata &amp; faculty supervisor
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="flex items-center gap-3 pb-4">
@@ -314,7 +499,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               <dl className="space-y-3 text-xs">
                 <div className="flex justify-between gap-4">
                   <dt className="text-slate-500">Department</dt>
-                  <dd className="text-right font-medium text-slate-900">
+                  <dd className="text-right font-semibold text-slate-900">
                     {project.departmentCode} · {project.departmentName}
                   </dd>
                 </div>
@@ -332,22 +517,14 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                     {formatDisplayDate(project.submittedDate)}
                   </dd>
                 </div>
-                {project.contributors && project.contributors.length > 0 && (
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-slate-500">Team</dt>
-                    <dd className="text-right font-medium text-slate-900">
-                      {project.contributors.map((c) => c.name).join(', ')}
-                    </dd>
-                  </div>
-                )}
               </dl>
             </CardContent>
           </Card>
 
-          <Card className="border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] shadow-none">
+          <Card className="border-blue-200/80 bg-[#eef5ff]/70">
             <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <TicketIcon className="h-4 w-4 text-[var(--bx-accent)]" />
+              <CardTitle className="flex items-center gap-2 font-display text-sm font-bold text-slate-900">
+                <TicketIcon className="h-4 w-4 text-[#1a73e8]" />
                 Linked Project Review Ticket
               </CardTitle>
             </CardHeader>
@@ -355,7 +532,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               {linkedTicket ? (
                 <>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-bold text-[var(--bx-accent-soft-text)]">
+                    <span className="font-mono font-bold text-[#1d4ed8]">
                       {linkedTicket.ticketNumber}
                     </span>
                     <StatusTag status={linkedTicket.status} />
@@ -379,18 +556,16 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                   </Button>
                 </>
               ) : (
-                <p className="text-slate-500">
-                  Loading linked Project Review ticket…
-                </p>
+                <p className="text-slate-500">Loading linked Project Review ticket…</p>
               )}
             </CardContent>
           </Card>
 
-          <Card className="shadow-none">
+          <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <CardTitle className="flex items-center gap-2 font-display text-sm font-bold text-slate-900">
                 <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                Verification record
+                Verification Record
               </CardTitle>
             </CardHeader>
             <CardContent className="text-xs">
@@ -398,7 +573,11 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      <AvatarMonogram name={verificationRecord.verifierName} size="sm" tone="accent" />
+                      <AvatarMonogram
+                        name={verificationRecord.verifierName}
+                        size="sm"
+                        tone="accent"
+                      />
                       <div>
                         <p className="font-semibold text-slate-900">
                           {verificationRecord.verifierName}
@@ -414,48 +593,20 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                     Verified on {verificationRecord.verifiedAt}
                   </p>
                   {verificationRecord.note && (
-                    <p className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+                    <p className="rounded-xl border border-slate-200/80 bg-[#f8faff] p-3 text-slate-700">
                       {verificationRecord.note}
                     </p>
                   )}
                 </div>
               ) : (
-                <p className="text-slate-500">
-                  Awaiting admin verification decision.
-                </p>
+                <p className="text-slate-500">Awaiting admin verification decision.</p>
               )}
-            </CardContent>
-          </Card>
-
-          <Card className="shadow-none">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Approval history
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ul className="space-y-4">
-                {project.history.map((item) => (
-                  <li
-                    key={item.id}
-                    className="border-b border-slate-100 pb-3 last:border-b-0 last:pb-0"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-slate-900">{item.action}</span>
-                      <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                        {item.timestamp}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-500">by {item.actor}</p>
-                    {item.note && <p className="mt-1 text-xs text-slate-600">{item.note}</p>}
-                  </li>
-                ))}
-              </ul>
             </CardContent>
           </Card>
         </div>
       </div>
 
+      {/* Document Preview Modal */}
       <Dialog open={Boolean(previewDoc)} onOpenChange={(open) => !open && setPreviewDoc(null)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
@@ -466,7 +617,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           </DialogHeader>
           {previewDoc && (
             <div className="space-y-4">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm leading-relaxed text-slate-700">
+              <div className="rounded-xl border border-slate-200 bg-[#f8faff] p-5 text-sm leading-relaxed text-slate-700">
                 <p className="text-xs font-semibold text-slate-900">Document summary</p>
                 <p className="mt-2">{previewDoc.summary}</p>
                 <p className="mt-4 text-xs font-semibold text-slate-900">Submission context</p>
@@ -494,6 +645,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         onClose={() => setDecisionStatus(null)}
       />
 
+      {/* Upload Revision Modal */}
       <Dialog open={revisionOpen} onOpenChange={setRevisionOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -570,7 +722,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               <Button
                 type="submit"
                 disabled={submittingRev || !revDocName.trim() || !revNote.trim()}
-                className="bx-accent-btn text-xs"
+                className="text-xs"
               >
                 {submittingRev ? 'Uploading…' : 'Submit Revision'}
               </Button>

@@ -1,17 +1,24 @@
- 
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Image from 'next/image';
 import {
+  AlertCircle,
+  Box,
   Check,
+  CheckCircle2,
+  Clock,
+  FileSearch,
   MoreHorizontal,
   Plus,
+  RotateCcw,
   Search,
   ShieldCheck,
   X,
+  XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -53,8 +60,11 @@ import {
 import {
   AvatarMonogram,
   EmptyState,
+  PageHeroBanner,
   Pagination,
+  resolveProjectThumbnail,
   StatusTag,
+  SummaryStatCard,
 } from '@/components/common/UiPrimitives';
 import { ProjectDecisionEmailModal } from '@/components/modals/ProjectDecisionEmailModal';
 import type { ProjectStatus, ProjectSubmission } from '@/types/buildx';
@@ -79,6 +89,8 @@ const VERIFIED_TABS: ('All' | Exclude<ProjectStatus, 'Pending'>)[] = [
   'Under Review',
 ];
 
+type SortOrder = 'latest' | 'oldest' | 'title';
+
 export function ProjectsPage() {
   const { state, navigate, createProjectSubmission } = useBuildX();
   const isStudent = state.currentUser?.role === 'student';
@@ -98,6 +110,7 @@ export function ProjectsPage() {
   const [query, setQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState('all');
   const [catFilter, setCatFilter] = useState('all');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('latest');
   const [page, setPage] = useState(1);
 
   const [decisionState, setDecisionState] = useState<{
@@ -117,29 +130,27 @@ export function ProjectsPage() {
 
   const counts = useMemo(() => {
     const map: Record<string, number> = { All: state.projects.length };
-
     for (const status of TABS) {
       if (status !== 'All') map[status] = 0;
     }
-
     for (const project of state.projects) {
       map[project.status] = (map[project.status] ?? 0) + 1;
     }
-
     return map;
   }, [state.projects]);
 
-  const filtered = useMemo(
-    () => filterProjects(state.projects, activeTab, query, deptFilter, catFilter),
-    [state.projects, activeTab, query, deptFilter, catFilter],
-  );
+  const filtered = useMemo(() => {
+    const list = filterProjects(state.projects, activeTab, query, deptFilter, catFilter);
+    return [...list].sort((a, b) => {
+      if (sortOrder === 'title') return a.title.localeCompare(b.title);
+      if (sortOrder === 'oldest') return a.submittedDate.localeCompare(b.submittedDate);
+      return b.submittedDate.localeCompare(a.submittedDate);
+    });
+  }, [state.projects, activeTab, query, deptFilter, catFilter, sortOrder]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
-  const paginated = filtered.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE,
-  );
+  const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const allVerificationRecords = useMemo(
     () => getProjectVerificationRecords(state.projects),
@@ -147,18 +158,13 @@ export function ProjectsPage() {
   );
 
   const verifiedCounts = useMemo(() => {
-    const map: Record<string, number> = {
-      All: allVerificationRecords.length,
-    };
-
+    const map: Record<string, number> = { All: allVerificationRecords.length };
     for (const tab of VERIFIED_TABS) {
       if (tab !== 'All') map[tab] = 0;
     }
-
     for (const record of allVerificationRecords) {
       map[record.decision] = (map[record.decision] ?? 0) + 1;
     }
-
     return map;
   }, [allVerificationRecords]);
 
@@ -171,87 +177,150 @@ export function ProjectsPage() {
     1,
     Math.ceil(filteredVerified.length / SECTION_PAGE_SIZE),
   );
-
   const safeVerifiedPage = Math.min(verifiedPage, verifiedTotalPages);
-
   const paginatedVerified = filteredVerified.slice(
     (safeVerifiedPage - 1) * SECTION_PAGE_SIZE,
     safeVerifiedPage * SECTION_PAGE_SIZE,
   );
 
+  const resetFilters = () => {
+    setActiveTab('All');
+    setQuery('');
+    setDeptFilter('all');
+    setCatFilter('all');
+    setSortOrder('latest');
+    setPage(1);
+  };
+
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       {/* PROJECT APPROVALS */}
-
-      <section
-        aria-labelledby="project-approvals-heading"
-        className="space-y-6"
-      >
-        <Card className="bx-page-banner overflow-hidden border shadow-none">
-          <CardContent className="flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1
-                id="project-approvals-heading"
-                className="font-display text-2xl font-bold tracking-tight text-slate-900"
+      <section aria-labelledby="project-approvals-heading" className="space-y-5">
+        <PageHeroBanner
+          title={<span id="project-approvals-heading">Project Approvals</span>}
+          description="Review student project submissions, inspect documentation, leave comments, and record verification decisions."
+          illustrationSrc="/assets/achievement_trophy_flag.png"
+          illustrationAlt="Project Approvals"
+          actions={
+            <>
+              <a
+                href="#project-verified"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50/40"
               >
-                Project Approvals
-              </h1>
-
-              <p className="mt-1 text-sm text-slate-600">
-                Review student submissions, leave feedback, and record approval decisions.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#1a73e8]" />
+                Verified Log ({allVerificationRecords.length})
+              </a>
               <Button
                 type="button"
-                size="sm"
                 onClick={() => setSubmitModalOpen(true)}
-                className="bx-accent-btn gap-1.5 text-xs"
+                className="gap-1.5 text-xs font-semibold"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Submit Project
               </Button>
-              <a
-                href="#project-verified"
-                className="bx-accent-outline-btn inline-flex w-fit items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors"
-              >
-                <ShieldCheck className="h-4 w-4 text-[var(--bx-accent)]" />
-                Project Verified ({allVerificationRecords.length})
-              </a>
-            </div>
-          </CardContent>
-        </Card>
+            </>
+          }
+        />
 
-        <Tabs
-          value={activeTab}
-          onValueChange={(v) => {
-            if (v) {
-              setActiveTab(v as 'All' | ProjectStatus);
+        {/* 6 Status Metric Cards */}
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 xl:grid-cols-6">
+          <SummaryStatCard
+            label="Total Projects"
+            value={counts.All ?? 0}
+            icon={Box}
+            tone="blue"
+            active={activeTab === 'All'}
+            onClick={() => {
+              setActiveTab('All');
               setPage(1);
-            }
-          }}
-        >
-          <TabsList className="h-auto flex-wrap gap-1 border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] p-1">
-            {TABS.map((tab) => (
-              <TabsTrigger
-                key={tab}
-                value={tab}
-                className="gap-1.5 px-3 py-1.5 text-xs data-active:bg-white data-active:text-[var(--bx-accent-soft-text)] data-active:shadow-xs"
-              >
-                <span>{tab}</span>
-                <span className="bx-accent-badge rounded border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums">
-                  {counts[tab] ?? 0}
-                </span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+            }}
+          />
+          <SummaryStatCard
+            label="Verified"
+            value={counts.Approved ?? 0}
+            icon={CheckCircle2}
+            tone="emerald"
+            active={activeTab === 'Approved'}
+            onClick={() => {
+              setActiveTab('Approved');
+              setPage(1);
+            }}
+          />
+          <SummaryStatCard
+            label="Pending"
+            value={counts.Pending ?? 0}
+            icon={Clock}
+            tone="amber"
+            active={activeTab === 'Pending'}
+            onClick={() => {
+              setActiveTab('Pending');
+              setPage(1);
+            }}
+          />
+          <SummaryStatCard
+            label="Under Review"
+            value={counts['Under Review'] ?? 0}
+            icon={FileSearch}
+            tone="indigo"
+            active={activeTab === 'Under Review'}
+            onClick={() => {
+              setActiveTab('Under Review');
+              setPage(1);
+            }}
+          />
+          <SummaryStatCard
+            label="Revision Required"
+            value={counts['Revision Required'] ?? 0}
+            icon={AlertCircle}
+            tone="amber"
+            active={activeTab === 'Revision Required'}
+            onClick={() => {
+              setActiveTab('Revision Required');
+              setPage(1);
+            }}
+          />
+          <SummaryStatCard
+            label="Rejected"
+            value={counts.Rejected ?? 0}
+            icon={XCircle}
+            tone="rose"
+            active={activeTab === 'Rejected'}
+            onClick={() => {
+              setActiveTab('Rejected');
+              setPage(1);
+            }}
+          />
+        </div>
 
-        <Card className="overflow-hidden border-slate-200 py-0 shadow-none">
-          <div className="flex flex-col gap-3 border-b border-slate-200 bg-[var(--bx-surface-tint)] p-4 lg:flex-row lg:items-center lg:justify-between">
+        <Card className="overflow-hidden py-0">
+          {/* Underline Tabs */}
+          <div className="px-5 pt-2">
+            <Tabs
+              value={activeTab}
+              onValueChange={(v) => {
+                if (v) {
+                  setActiveTab(v as 'All' | ProjectStatus);
+                  setPage(1);
+                }
+              }}
+            >
+              <TabsList>
+                {TABS.map((tab) => (
+                  <TabsTrigger key={tab} value={tab}>
+                    <span>{tab === 'Approved' ? 'Verified' : tab}</span>
+                    <span className="rounded-full bg-[#e6f0ff] px-2 py-0.5 text-[11px] font-semibold text-[#1d4ed8] tabular-nums">
+                      {counts[tab] ?? 0}
+                    </span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          </div>
+
+          {/* Filters */}
+          <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="relative max-w-md flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
                 type="text"
                 aria-label="Search projects"
@@ -260,12 +329,12 @@ export function ProjectsPage() {
                   setQuery(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Search project title, student, or ID"
-                className="h-9 border-slate-200 bg-white pl-9 text-xs"
+                placeholder="Search project title, student, or ID..."
+                className="h-9 rounded-xl border-slate-200 bg-[#f8faff] pl-9 text-xs"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <Select
                 value={deptFilter}
                 onValueChange={(v) => {
@@ -275,17 +344,11 @@ export function ProjectsPage() {
                   }
                 }}
               >
-                <SelectTrigger
-                  aria-label="Filter by department"
-                  className="h-9 w-40 border-slate-200 bg-white text-xs"
-                >
-                  <SelectValue>
-                    {deptFilter === 'all' ? 'All departments' : deptFilter}
-                  </SelectValue>
+                <SelectTrigger aria-label="Filter by department" className="h-9 w-36 rounded-xl bg-white text-xs">
+                  <SelectValue>{deptFilter === 'all' ? 'All Departments' : deptFilter}</SelectValue>
                 </SelectTrigger>
-
                 <SelectContent>
-                  <SelectItem value="all">All departments</SelectItem>
+                  <SelectItem value="all">All Departments</SelectItem>
                   {state.departments.map((department) => (
                     <SelectItem key={department.id} value={department.code}>
                       {department.code}
@@ -303,17 +366,11 @@ export function ProjectsPage() {
                   }
                 }}
               >
-                <SelectTrigger
-                  aria-label="Filter by category"
-                  className="h-9 w-40 border-slate-200 bg-white text-xs"
-                >
-                  <SelectValue>
-                    {catFilter === 'all' ? 'All categories' : catFilter}
-                  </SelectValue>
+                <SelectTrigger aria-label="Filter by category" className="h-9 w-36 rounded-xl bg-white text-xs">
+                  <SelectValue>{catFilter === 'all' ? 'All Categories' : catFilter}</SelectValue>
                 </SelectTrigger>
-
                 <SelectContent>
-                  <SelectItem value="all">All categories</SelectItem>
+                  <SelectItem value="all">All Categories</SelectItem>
                   {categories.map((category) => (
                     <SelectItem key={category} value={category}>
                       {category}
@@ -321,6 +378,39 @@ export function ProjectsPage() {
                   ))}
                 </SelectContent>
               </Select>
+
+              <Select
+                value={sortOrder}
+                onValueChange={(v) => v && setSortOrder(v as SortOrder)}
+              >
+                <SelectTrigger aria-label="Sort projects" className="h-9 w-32 rounded-xl bg-white text-xs">
+                  <SelectValue>
+                    {sortOrder === 'latest'
+                      ? 'Sort: Latest'
+                      : sortOrder === 'oldest'
+                        ? 'Sort: Oldest'
+                        : 'Sort: Title'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="latest">Sort: Latest</SelectItem>
+                  <SelectItem value="oldest">Sort: Oldest</SelectItem>
+                  <SelectItem value="title">Sort: Title</SelectItem>
+                </SelectContent>
+              </Select>
+
+              {(activeTab !== 'All' || query || deptFilter !== 'all' || catFilter !== 'all') && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={resetFilters}
+                  className="h-9 gap-1.5 text-xs"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset
+                </Button>
+              )}
             </div>
           </div>
 
@@ -329,81 +419,81 @@ export function ProjectsPage() {
               title="No project submissions found"
               description="No submissions match the selected status tab and filters."
               actionLabel="Reset filters"
-              onAction={() => {
-                setActiveTab('All');
-                setQuery('');
-                setDeptFilter('all');
-                setCatFilter('all');
-              }}
+              onAction={resetFilters}
             />
           ) : (
-            <Table className="text-xs">
+            <Table>
               <TableHeader>
-                <TableRow className="bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
-                  <TableHead className="px-4">Project</TableHead>
-                  <TableHead className="px-4">Student</TableHead>
+                <TableRow>
+                  <TableHead className="px-5">Project Title</TableHead>
+                  <TableHead className="px-4">Student(s)</TableHead>
                   <TableHead className="px-4">Department</TableHead>
-                  <TableHead className="px-4">Submitted</TableHead>
+                  <TableHead className="px-4">Category</TableHead>
+                  <TableHead className="px-4">Submitted On</TableHead>
                   <TableHead className="px-4">Status</TableHead>
-                  <TableHead className="px-4 text-right">Actions</TableHead>
+                  <TableHead className="px-5 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
-
               <TableBody>
                 {paginated.map((p) => {
-                  const canQuickDecide =
-                    p.status === 'Pending' || p.status === 'Under Review';
-
+                  const canQuickDecide = p.status === 'Pending' || p.status === 'Under Review';
+                  const thumb = resolveProjectThumbnail(p.category, p.title);
                   return (
-                    <TableRow key={p.id} className="transition-colors hover:bg-[var(--bx-surface-tint)]">
-                      <TableCell className="px-4 py-3">
-                        <a
-                          href={`/projects/${p.id}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            navigate(`/projects/${p.id}`);
-                          }}
-                          className="font-semibold text-slate-900 transition-colors hover:text-[var(--bx-accent-soft-text)]"
-                        >
-                          {p.title}
-                        </a>
-
-                        <p className="mt-0.5 text-[11px] text-slate-500">
-                          {p.category} · {p.documents.length}{' '}
-                          {p.documents.length === 1 ? 'file' : 'files'}
-                        </p>
+                    <TableRow key={p.id}>
+                      <TableCell className="px-5 py-3">
+                        <div className="flex items-center gap-3">
+                          <Image
+                            src={thumb}
+                            alt={p.category}
+                            width={48}
+                            height={28}
+                            className="hidden h-9 w-14 shrink-0 rounded-lg border border-slate-200/70 bg-[#f4f7fc] object-cover sm:block"
+                          />
+                          <div className="min-w-0">
+                            <a
+                              href={`/projects/${p.id}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                navigate(`/projects/${p.id}`);
+                              }}
+                              className="font-semibold text-slate-900 transition-colors hover:text-[#1a73e8]"
+                            >
+                              {p.title}
+                            </a>
+                            <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                              {p.code} · {p.documents.length}{' '}
+                              {p.documents.length === 1 ? 'file' : 'files'}
+                            </p>
+                          </div>
+                        </div>
                       </TableCell>
-
                       <TableCell className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
-                          <AvatarMonogram name={p.studentName} size="sm" tone="slate" />
+                          <AvatarMonogram name={p.studentName} size="sm" tone="accent" />
                           <div>
                             <p className="font-medium text-slate-900">{p.studentName}</p>
                             <p className="font-mono text-[11px] text-slate-500">
                               {p.studentId}
+                              {p.contributors && p.contributors.length > 0
+                                ? ` +${p.contributors.length}`
+                                : ''}
                             </p>
-                            {p.contributors && p.contributors.length > 0 && (
-                              <p className="mt-0.5 text-[11px] text-slate-500">
-                                +{p.contributors.map((c) => c.name).join(', ')}
-                              </p>
-                            )}
                           </div>
                         </div>
                       </TableCell>
-
-                      <TableCell className="px-4 py-3 font-medium text-slate-700">
-                        {p.departmentCode}
+                      <TableCell className="px-4 py-3">
+                        <span className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                          {p.departmentCode}
+                        </span>
                       </TableCell>
-
+                      <TableCell className="px-4 py-3 text-slate-600">{p.category}</TableCell>
                       <TableCell className="px-4 py-3 text-slate-500 tabular-nums">
                         {formatDisplayDate(p.submittedDate)}
                       </TableCell>
-
                       <TableCell className="px-4 py-3">
                         <StatusTag status={p.status} />
                       </TableCell>
-
-                      <TableCell className="px-4 py-3 text-right">
+                      <TableCell className="px-5 py-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
                           {canQuickDecide && !isStudent && (
                             <>
@@ -419,7 +509,6 @@ export function ProjectsPage() {
                               >
                                 <Check className="h-3.5 w-3.5" />
                               </Button>
-
                               <Button
                                 type="button"
                                 variant="outline"
@@ -448,7 +537,6 @@ export function ProjectsPage() {
                             >
                               <MoreHorizontal className="h-4 w-4" />
                             </DropdownMenuTrigger>
-
                             <DropdownMenuContent align="end" className="w-44">
                               <DropdownMenuItem
                                 onClick={() => navigate(`/projects/${p.id}`)}
@@ -456,30 +544,32 @@ export function ProjectsPage() {
                               >
                                 Open review details
                               </DropdownMenuItem>
-
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  setDecisionState({
-                                    project: p,
-                                    status: 'Under Review',
-                                  })
-                                }
-                                className="text-xs"
-                              >
-                                Mark Under Review
-                              </DropdownMenuItem>
-
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  setDecisionState({
-                                    project: p,
-                                    status: 'Revision Required',
-                                  })
-                                }
-                                className="text-xs text-amber-800"
-                              >
-                                Request revision
-                              </DropdownMenuItem>
+                              {!isStudent && (
+                                <>
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      setDecisionState({
+                                        project: p,
+                                        status: 'Under Review',
+                                      })
+                                    }
+                                    className="text-xs"
+                                  >
+                                    Mark Under Review
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      setDecisionState({
+                                        project: p,
+                                        status: 'Revision Required',
+                                      })
+                                    }
+                                    className="text-xs text-amber-800"
+                                  >
+                                    Request revision
+                                  </DropdownMenuItem>
+                                </>
+                              )}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
@@ -502,83 +592,72 @@ export function ProjectsPage() {
         </Card>
       </section>
 
-      {/* PROJECT VERIFIED */}
-
+      {/* PROJECT VERIFIED LOG */}
       <section
         id="project-verified"
         aria-labelledby="project-verified-heading"
-        className="space-y-5 border-t border-slate-200 pt-8"
+        className="space-y-4 border-t border-slate-200/80 pt-7"
       >
-        <Card className="border-slate-200 bg-white shadow-none">
-          <CardContent className="flex flex-col gap-3 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="bx-accent-icon mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border">
-                <ShieldCheck className="h-5 w-5" />
-              </span>
-
-              <div>
-                <h2
-                  id="project-verified-heading"
-                  className="font-display text-xl font-bold tracking-tight text-slate-900"
-                >
-                  Project Verified
-                </h2>
-
-                <p className="mt-1 text-xs text-slate-600">
-                  Dedicated verification log showing every approved, rejected, revision-requested,
-                  or reviewed project alongside the admin who verified or reviewed it.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800 tabular-nums">
-                {verifiedCounts.Approved ?? 0} Approved
-              </span>
-
-              <span className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 font-medium text-rose-800 tabular-nums">
-                {verifiedCounts.Rejected ?? 0} Rejected
-              </span>
-
-              <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium text-amber-800 tabular-nums">
-                {(verifiedCounts['Revision Required'] ?? 0) +
-                  (verifiedCounts['Under Review'] ?? 0)}{' '}
-                In Review / Revision
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Tabs
-          value={verifiedTab}
-          onValueChange={(v) => {
-            if (v) {
-              setVerifiedTab(v as 'All' | Exclude<ProjectStatus, 'Pending'>);
-              setVerifiedPage(1);
-            }
-          }}
-        >
-          <TabsList className="h-auto flex-wrap gap-1 border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] p-1">
-            {VERIFIED_TABS.map((tab) => (
-              <TabsTrigger
-                key={tab}
-                value={tab}
-                className="gap-1.5 px-3 py-1.5 text-xs data-active:bg-white data-active:text-[var(--bx-accent-soft-text)] data-active:shadow-xs"
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#e6f0ff] text-[#1a73e8] ring-1 ring-blue-200/70">
+              <ShieldCheck className="h-5 w-5" />
+            </span>
+            <div>
+              <h2
+                id="project-verified-heading"
+                className="font-display text-lg font-bold tracking-tight text-slate-900"
               >
-                <span>{tab === 'All' ? 'All Verified & Reviewed' : tab}</span>
-                <span className="bx-accent-badge rounded border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums">
-                  {verifiedCounts[tab] ?? 0}
-                </span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+                Project Verified Log
+              </h2>
+              <p className="text-xs text-slate-500">
+                Verification trail of approved, rejected, revision-requested, and under-review projects.
+              </p>
+            </div>
+          </div>
 
-        <Card className="overflow-hidden border-slate-200 py-0 shadow-none">
-          <div className="flex flex-col gap-3 border-b border-slate-200 bg-[var(--bx-surface-tint)] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-semibold text-emerald-700 tabular-nums">
+              {verifiedCounts.Approved ?? 0} Approved
+            </span>
+            <span className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-semibold text-rose-700 tabular-nums">
+              {verifiedCounts.Rejected ?? 0} Rejected
+            </span>
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-semibold text-amber-800 tabular-nums">
+              {(verifiedCounts['Revision Required'] ?? 0) +
+                (verifiedCounts['Under Review'] ?? 0)}{' '}
+              In Review / Revision
+            </span>
+          </div>
+        </div>
+
+        <Card className="overflow-hidden py-0">
+          <div className="px-5 pt-2">
+            <Tabs
+              value={verifiedTab}
+              onValueChange={(v) => {
+                if (v) {
+                  setVerifiedTab(v as 'All' | Exclude<ProjectStatus, 'Pending'>);
+                  setVerifiedPage(1);
+                }
+              }}
+            >
+              <TabsList>
+                {VERIFIED_TABS.map((tab) => (
+                  <TabsTrigger key={tab} value={tab}>
+                    <span>{tab === 'All' ? 'All Verified & Reviewed' : tab}</span>
+                    <span className="rounded-full bg-[#e6f0ff] px-2 py-0.5 text-[11px] font-semibold text-[#1d4ed8] tabular-nums">
+                      {verifiedCounts[tab] ?? 0}
+                    </span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          </div>
+
+          <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative max-w-md flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
                 type="text"
                 aria-label="Search verified projects or admin verifier"
@@ -588,10 +667,9 @@ export function ProjectsPage() {
                   setVerifiedPage(1);
                 }}
                 placeholder="Search by project, student, or verifier admin name…"
-                className="h-9 border-slate-200 bg-white pl-9 text-xs"
+                className="h-9 rounded-xl border-slate-200 bg-[#f8faff] pl-9 text-xs"
               />
             </div>
-
             <span className="text-xs font-medium text-slate-500 tabular-nums">
               Showing {filteredVerified.length} verified / reviewed record(s)
             </span>
@@ -608,80 +686,60 @@ export function ProjectsPage() {
               }}
             />
           ) : (
-            <Table className="text-xs">
+            <Table>
               <TableHeader>
-                <TableRow className="bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
-                  <TableHead className="px-4">Project</TableHead>
+                <TableRow>
+                  <TableHead className="px-5">Project</TableHead>
                   <TableHead className="px-4">Student &amp; Dept</TableHead>
                   <TableHead className="px-4">Decision</TableHead>
                   <TableHead className="px-4">Verified / Reviewed By</TableHead>
                   <TableHead className="px-4">Verified On</TableHead>
-                  <TableHead className="px-4">Verification Remarks</TableHead>
+                  <TableHead className="px-5">Verification Remarks</TableHead>
                 </TableRow>
               </TableHeader>
-
               <TableBody>
                 {paginatedVerified.map((rec) => (
-                  <TableRow
-                    key={rec.project.id}
-                    className="transition-colors hover:bg-[var(--bx-surface-tint)]"
-                  >
-                    <TableCell className="px-4 py-3">
+                  <TableRow key={rec.project.id}>
+                    <TableCell className="px-5 py-3">
                       <a
                         href={`/projects/${rec.project.id}`}
                         onClick={(e) => {
                           e.preventDefault();
                           navigate(`/projects/${rec.project.id}`);
                         }}
-                        className="font-semibold text-slate-900 transition-colors hover:text-[var(--bx-accent-soft-text)]"
+                        className="font-semibold text-slate-900 transition-colors hover:text-[#1a73e8]"
                       >
                         {rec.project.title}
                       </a>
-
                       <p className="mt-0.5 font-mono text-[11px] text-slate-500">
                         {rec.project.code} · {rec.project.category}
                       </p>
                     </TableCell>
-
                     <TableCell className="px-4 py-3">
-                      <p className="font-medium text-slate-900">
-                        {rec.project.studentName}
-                      </p>
+                      <p className="font-medium text-slate-900">{rec.project.studentName}</p>
                       <p className="text-[11px] text-slate-500">
                         {rec.project.departmentCode} · {rec.project.studentId}
                       </p>
                     </TableCell>
-
                     <TableCell className="px-4 py-3">
                       <StatusTag status={rec.decision} />
                     </TableCell>
-
                     <TableCell className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
-                        <AvatarMonogram
-                          name={rec.verifierName}
-                          size="sm"
-                          tone="accent"
-                        />
+                        <AvatarMonogram name={rec.verifierName} size="sm" tone="accent" />
                         <div>
-                          <p className="font-semibold text-slate-900">
-                            {rec.verifierName}
-                          </p>
+                          <p className="font-semibold text-slate-900">{rec.verifierName}</p>
                           <p className="text-[11px] font-medium text-slate-500">
                             {rec.verifierRole}
                           </p>
                         </div>
                       </div>
                     </TableCell>
-
                     <TableCell className="px-4 py-3 font-mono text-slate-500 tabular-nums">
                       {rec.verifiedAt}
                     </TableCell>
-
-                    <TableCell className="max-w-xs px-4 py-3 text-slate-600">
-                      <p className="line-clamp-2">
-                        {rec.note || 'Decision recorded.'}
-                      </p>
+                    <TableCell className="max-w-xs px-5 py-3 text-slate-600">
+                      <p className="line-clamp-2">{rec.note || 'Decision recorded.'}</p>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -827,7 +885,7 @@ export function ProjectsPage() {
               <Button
                 type="submit"
                 disabled={submittingProject || !newTitle.trim() || !newAbstract.trim()}
-                className="bx-accent-btn text-xs"
+                className="text-xs"
               >
                 {submittingProject ? 'Submitting…' : 'Submit Project'}
               </Button>

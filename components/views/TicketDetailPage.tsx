@@ -45,7 +45,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   AvatarMonogram,
   EmptyState,
@@ -66,6 +66,8 @@ import type {
   UserAccount,
 } from '@/types/buildx';
 
+type TicketTab = 'conversation' | 'internal' | 'attachments' | 'activity';
+
 export function TicketDetailPage({ ticketId }: { ticketId: string }) {
   const { navigate, showToast, refreshState } = useBuildX();
 
@@ -74,7 +76,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Composer state
+  const [activeTab, setActiveTab] = useState<TicketTab>('conversation');
   const [composerMode, setComposerMode] = useState<'public' | 'info_request' | 'internal'>(
     'public',
   );
@@ -161,7 +163,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
 
   if (loading && !bundle) {
     return (
-      <Card className="shadow-none">
+      <Card>
         <CardContent className="p-10 text-center text-xs text-slate-500">
           Loading ticket details…
         </CardContent>
@@ -171,7 +173,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
 
   if (!bundle) {
     return (
-      <Card className="shadow-none">
+      <Card>
         <EmptyState
           title="Ticket unavailable"
           description={errorMsg ?? 'The requested ticket could not be accessed.'}
@@ -193,16 +195,18 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
     permissions,
   } = bundle;
 
+  const publicMessages = messages.filter((m) => m.visibility !== 'internal');
+  const internalMessages = permissions.canInternalNote
+    ? messages.filter((m) => m.visibility === 'internal')
+    : [];
+
   const handleUploadAttachments = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setUploadingAtt(true);
     try {
       const fd = new FormData();
       for (const f of Array.from(files)) fd.append('files', f);
-      const res = await fetch('/api/tickets/attachments', {
-        method: 'POST',
-        body: fd,
-      });
+      const res = await fetch('/api/tickets/attachments', { method: 'POST', body: fd });
       const data = (await res.json()) as {
         attachments?: EmailAttachmentMeta[];
         error?: string;
@@ -221,28 +225,21 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
     }
   };
 
-  const handleSendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const postReply = async (mode: 'public' | 'info_request' | 'internal') => {
     if (!replyText.trim()) return;
     setSendingMsg(true);
     try {
-      const res = await fetch(
-        `/api/tickets/${encodeURIComponent(ticket.id)}/messages`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            body: replyText,
-            visibility: composerMode === 'internal' ? 'internal' : 'public',
-            requestMoreInfo: composerMode === 'info_request',
-            attachments: replyAttachments,
-          }),
-        },
-      );
-      const data = (await res.json()) as {
-        bundle?: TicketDetailBundle;
-        error?: string;
-      };
+      const res = await fetch(`/api/tickets/${encodeURIComponent(ticket.id)}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          body: replyText,
+          visibility: mode === 'internal' ? 'internal' : 'public',
+          requestMoreInfo: mode === 'info_request',
+          attachments: replyAttachments,
+        }),
+      });
+      const data = (await res.json()) as { bundle?: TicketDetailBundle; error?: string };
       if (!res.ok) {
         showToast(data.error ?? 'Failed to post message.', 'error');
         return;
@@ -251,9 +248,9 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
       setReplyText('');
       setReplyAttachments([]);
       showToast(
-        composerMode === 'internal'
+        mode === 'internal'
           ? 'Private internal note saved.'
-          : composerMode === 'info_request'
+          : mode === 'info_request'
             ? 'Requested more information from requester.'
             : 'Reply sent.',
       );
@@ -272,10 +269,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ priority }),
       });
-      const data = (await res.json()) as {
-        bundle?: TicketDetailBundle;
-        error?: string;
-      };
+      const data = (await res.json()) as { bundle?: TicketDetailBundle; error?: string };
       if (!res.ok) {
         showToast(data.error ?? 'Failed to update priority.', 'error');
         return;
@@ -303,10 +297,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
       });
-      const data = (await res.json()) as {
-        bundle?: TicketDetailBundle;
-        error?: string;
-      };
+      const data = (await res.json()) as { bundle?: TicketDetailBundle; error?: string };
       if (!res.ok) {
         showToast(data.error ?? 'Failed to update status.', 'error');
         return;
@@ -324,21 +315,12 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
     if (!selectedAssigneeId) return;
     setAssigning(true);
     try {
-      const res = await fetch(
-        `/api/tickets/${encodeURIComponent(ticket.id)}/assign`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            assigneeId: selectedAssigneeId,
-            note: assignNote,
-          }),
-        },
-      );
-      const data = (await res.json()) as {
-        bundle?: TicketDetailBundle;
-        error?: string;
-      };
+      const res = await fetch(`/api/tickets/${encodeURIComponent(ticket.id)}/assign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assigneeId: selectedAssigneeId, note: assignNote }),
+      });
+      const data = (await res.json()) as { bundle?: TicketDetailBundle; error?: string };
       if (!res.ok) {
         showToast(data.error ?? 'Assignment failed.', 'error');
         return;
@@ -363,18 +345,12 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
     }
     setResolving(true);
     try {
-      const res = await fetch(
-        `/api/tickets/${encodeURIComponent(ticket.id)}/resolve`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ resolutionType, resolutionReason }),
-        },
-      );
-      const data = (await res.json()) as {
-        bundle?: TicketDetailBundle;
-        error?: string;
-      };
+      const res = await fetch(`/api/tickets/${encodeURIComponent(ticket.id)}/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resolutionType, resolutionReason }),
+      });
+      const data = (await res.json()) as { bundle?: TicketDetailBundle; error?: string };
       if (!res.ok) {
         showToast(data.error ?? 'Failed to resolve ticket.', 'error');
         return;
@@ -399,21 +375,12 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
     }
     setClosing(true);
     try {
-      const res = await fetch(
-        `/api/tickets/${encodeURIComponent(ticket.id)}/close`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            resolutionType: closeType,
-            resolutionReason: closeReason,
-          }),
-        },
-      );
-      const data = (await res.json()) as {
-        bundle?: TicketDetailBundle;
-        error?: string;
-      };
+      const res = await fetch(`/api/tickets/${encodeURIComponent(ticket.id)}/close`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resolutionType: closeType, resolutionReason: closeReason }),
+      });
+      const data = (await res.json()) as { bundle?: TicketDetailBundle; error?: string };
       if (!res.ok) {
         showToast(data.error ?? 'Failed to close ticket.', 'error');
         return;
@@ -438,18 +405,12 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
     }
     setReopening(true);
     try {
-      const res = await fetch(
-        `/api/tickets/${encodeURIComponent(ticket.id)}/reopen`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reopeningReason: reopenReason }),
-        },
-      );
-      const data = (await res.json()) as {
-        bundle?: TicketDetailBundle;
-        error?: string;
-      };
+      const res = await fetch(`/api/tickets/${encodeURIComponent(ticket.id)}/reopen`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reopeningReason: reopenReason }),
+      });
+      const data = (await res.json()) as { bundle?: TicketDetailBundle; error?: string };
       if (!res.ok) {
         showToast(data.error ?? 'Failed to reopen ticket.', 'error');
         return;
@@ -457,7 +418,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
       if (data.bundle) setBundle(data.bundle);
       setReopenReason('');
       setReopenModalOpen(false);
-      showToast('Ticket reopened. Previous closure history preserved.');
+      showToast('Ticket reopened cleanly.');
       await refreshState();
     } catch {
       showToast('Network error reopening ticket.', 'error');
@@ -469,25 +430,19 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
   const handleEscalateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!escalateReason.trim()) {
-      showToast('Provide an escalation reason.', 'error');
+      showToast('Enter an escalation reason.', 'error');
       return;
     }
     setEscalating(true);
     try {
-      const res = await fetch(
-        `/api/tickets/${encodeURIComponent(ticket.id)}/escalate`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reason: escalateReason }),
-        },
-      );
-      const data = (await res.json()) as {
-        bundle?: TicketDetailBundle;
-        error?: string;
-      };
+      const res = await fetch(`/api/tickets/${encodeURIComponent(ticket.id)}/escalate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: escalateReason }),
+      });
+      const data = (await res.json()) as { bundle?: TicketDetailBundle; error?: string };
       if (!res.ok) {
-        showToast(data.error ?? 'Failed to escalate ticket.', 'error');
+        showToast(data.error ?? 'Escalation failed.', 'error');
         return;
       }
       if (data.bundle) setBundle(data.bundle);
@@ -512,10 +467,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
           body: JSON.stringify({ deliveryId }),
         },
       );
-      const data = (await res.json()) as {
-        bundle?: TicketDetailBundle;
-        error?: string;
-      };
+      const data = (await res.json()) as { bundle?: TicketDetailBundle; error?: string };
       if (!res.ok) {
         showToast(data.error ?? 'Email retry failed.', 'error');
         return;
@@ -528,108 +480,94 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
   };
 
   return (
-    <div className="space-y-6">
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={() => navigate('/tickets')}
-        className="gap-1.5 px-2 text-xs text-slate-600"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Back to Ticket Management
-      </Button>
+    <div className="space-y-5">
+      {/* Top Header Strip matching Collage Ticket Details */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => navigate('/tickets')}
+            className="gap-1.5 bg-white text-xs"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Tickets
+          </Button>
+          <h1 className="font-display text-lg font-bold text-slate-900 sm:text-xl">
+            Ticket Details –{' '}
+            <span className="font-mono text-[#1d4ed8]">#{ticket.ticketNumber}</span>
+          </h1>
+          <StatusTag status={ticket.status} />
+          {ticket.escalated && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
+              <ShieldAlert className="h-3 w-3" />
+              Escalated
+            </span>
+          )}
+        </div>
 
-      {/* Header Banner */}
-      <Card className="bx-page-banner border shadow-none">
-        <CardContent className="flex flex-col gap-4 p-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-mono font-bold text-[var(--bx-accent-soft-text)]">
-                {ticket.ticketNumber}
-              </span>
-              <StatusTag status={ticket.status} />
-              <StatusTag status={ticket.priority} />
-              <span className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                {ticket.ticketType} · {ticket.category}
-              </span>
-              <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-600">
-                Source: {ticket.source}
-              </span>
-              {ticket.escalated && (
-                <span className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
-                  <ShieldAlert className="h-3 w-3" />
-                  Escalated
-                </span>
-              )}
-            </div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-              {ticket.title}
-            </h1>
-            <p className="text-xs text-slate-600">
-              Requested by <strong className="text-slate-900">{ticket.requesterName}</strong> (
-              {ticket.requesterEmail}) · Created {ticket.createdAt} · Updated {ticket.updatedAt}
-            </p>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {permissions.canAssign && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setAssignModalOpen(true)}
+              className="gap-1.5 bg-white text-xs"
+            >
+              <UserCheck className="h-3.5 w-3.5" />
+              {ticket.assignedAdminName ? 'Reassign' : 'Assign Admin'}
+            </Button>
+          )}
+          {permissions.canResolve && ticket.status !== 'Resolved' && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setResolveModalOpen(true)}
+              className="gap-1.5 border-emerald-200 bg-emerald-50 text-xs text-emerald-800 hover:bg-emerald-100"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Resolve
+            </Button>
+          )}
+          {permissions.canClose && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCloseModalOpen(true)}
+              className="gap-1.5 bg-white text-xs"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              Close Ticket
+            </Button>
+          )}
+          {permissions.canReopen && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setReopenModalOpen(true)}
+              className="gap-1.5 text-xs"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reopen Ticket
+            </Button>
+          )}
+        </div>
+      </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {permissions.canAssign && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setAssignModalOpen(true)}
-                className="gap-1.5 bg-white text-xs"
-              >
-                <UserCheck className="h-3.5 w-3.5" />
-                {ticket.assignedAdminName ? 'Reassign' : 'Assign Admin'}
-              </Button>
-            )}
-            {permissions.canResolve && ticket.status !== 'Resolved' && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setResolveModalOpen(true)}
-                className="gap-1.5 border-emerald-200 bg-emerald-50 text-xs text-emerald-800 hover:bg-emerald-100"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Resolve
-              </Button>
-            )}
-            {permissions.canClose && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCloseModalOpen(true)}
-                className="gap-1.5 bg-white text-xs"
-              >
-                <Archive className="h-3.5 w-3.5" />
-                Close Ticket
-              </Button>
-            )}
-            {permissions.canReopen && (
-              <Button
-                type="button"
-                onClick={() => setReopenModalOpen(true)}
-                className="bx-accent-btn gap-1.5 text-xs"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reopen Ticket
-              </Button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Read-only notice for Admins viewing another Admin's closed ticket */}
       {permissions.isReadOnlyClosedByOtherAdmin && (
         <div
           role="status"
-          className="flex items-start gap-3 rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-xs text-slate-800"
+          className="flex items-start gap-3 rounded-2xl border border-slate-300 bg-slate-100 px-4 py-3 text-xs text-slate-800"
         >
           <Lock className="mt-0.5 h-4 w-4 shrink-0 text-slate-600" />
           <div>
             <p className="font-semibold">
-              Read-only Closed Ticket Record (Handled by {ticket.closedByName ?? ticket.assignedAdminName ?? 'another Admin'})
+              Read-only Closed Ticket Record (Handled by{' '}
+              {ticket.closedByName ?? ticket.assignedAdminName ?? 'another Admin'})
             </p>
             <p className="mt-0.5 text-slate-600">
               Ordinary Admins can inspect closed records for accountability, but only Super Admin may reassign or reopen another Admin&apos;s closed ticket.
@@ -638,467 +576,633 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Main Column */}
-        <div className="space-y-6 lg:col-span-2">
-          {/* Issue Description */}
-          <Card className="shadow-none">
+      {/* 3-Column Workspace matching Reference Collage */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Left Column: Ticket Information */}
+        <div className="space-y-5 lg:col-span-3">
+          <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Issue Description
+              <CardTitle className="font-display text-sm font-bold text-slate-900">
+                Ticket Information
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
-                {ticket.description}
-              </p>
+            <CardContent className="space-y-4 text-xs">
+              <div>
+                <p className="text-[11px] font-medium text-slate-500">Title</p>
+                <p className="mt-0.5 font-semibold text-slate-900">{ticket.title}</p>
+              </div>
 
-              {ticket.teamDetails && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                    <Users className="h-4 w-4 text-[var(--bx-accent)]" />
-                    Team Request Details · {ticket.teamDetails.requestType}
+              <div>
+                <p className="text-[11px] font-medium text-slate-500">Raised By</p>
+                <div className="mt-1.5 flex items-center gap-2.5">
+                  <AvatarMonogram name={ticket.requesterName} size="sm" tone="accent" />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-slate-900">
+                      {ticket.requesterName}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-500">
+                      {ticket.studentId ?? ticket.requesterEmail}
+                    </p>
                   </div>
-                  <dl className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-                    {ticket.teamDetails.targetMemberName && (
-                      <div>
-                        <dt className="text-slate-500">Target Member</dt>
-                        <dd className="font-medium text-slate-900">
-                          {ticket.teamDetails.targetMemberName}
-                        </dd>
-                      </div>
-                    )}
-                    {ticket.teamDetails.targetMemberStudentId && (
-                      <div>
-                        <dt className="text-slate-500">Student ID</dt>
-                        <dd className="font-mono font-medium text-slate-900">
-                          {ticket.teamDetails.targetMemberStudentId}
-                        </dd>
-                      </div>
-                    )}
-                    {ticket.teamDetails.targetMemberEmail && (
-                      <div>
-                        <dt className="text-slate-500">Email</dt>
-                        <dd className="font-medium text-slate-900">
-                          {ticket.teamDetails.targetMemberEmail}
-                        </dd>
-                      </div>
-                    )}
-                    {ticket.teamDetails.targetMemberRole && (
-                      <div>
-                        <dt className="text-slate-500">Requested Role</dt>
-                        <dd className="font-medium text-slate-900">
-                          {ticket.teamDetails.targetMemberRole}
-                        </dd>
-                      </div>
-                    )}
-                  </dl>
                 </div>
-              )}
+              </div>
+
+              <Separator />
+
+              <dl className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">Department</dt>
+                  <dd className="font-semibold text-slate-900">
+                    {ticket.departmentCode ?? 'General'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">Priority</dt>
+                  <dd>
+                    <StatusTag status={ticket.priority} />
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">Type</dt>
+                  <dd className="font-medium text-slate-900">{ticket.ticketType}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">Source</dt>
+                  <dd className="font-medium text-slate-900">{ticket.source}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">Created On</dt>
+                  <dd className="font-mono text-[11px] text-slate-700 tabular-nums">
+                    {ticket.createdAt}
+                  </dd>
+                </div>
+                {ticket.slaLabel && (
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-slate-500">Target SLA</dt>
+                    <dd className="font-medium text-slate-900">{ticket.slaLabel}</dd>
+                  </div>
+                )}
+              </dl>
             </CardContent>
           </Card>
 
-          {/* Linked Project Card */}
           {linkedProject && (
-            <Card className="border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] shadow-none">
-              <CardHeader className="flex flex-row items-start justify-between gap-4 pb-2">
-                <div>
-                  <CardTitle className="text-sm font-semibold text-slate-900">
-                    Linked Project: {linkedProject.code} — {linkedProject.title}
-                  </CardTitle>
-                  <CardDescription className="text-xs text-slate-600">
-                    Project approval status and ticket status are tracked independently.
-                  </CardDescription>
+            <Card className="border-blue-200/80 bg-[#eef5ff]/70">
+              <CardHeader className="pb-2">
+                <CardTitle className="font-display text-sm font-bold text-slate-900">
+                  Linked Project
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {linkedProject.code} — {linkedProject.title}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Project Status</span>
+                  <StatusTag status={linkedProject.status} />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Revisions</span>
+                  <span className="font-semibold text-slate-900">
+                    {ticket.projectRevisionCount ?? 0} rev(s)
+                  </span>
                 </div>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   onClick={() => navigate(`/projects/${linkedProject.id}`)}
-                  className="gap-1.5 bg-white text-xs"
+                  className="w-full gap-1.5 bg-white text-xs"
                 >
                   Open Project Review
                   <ExternalLink className="h-3.5 w-3.5" />
                 </Button>
-              </CardHeader>
-              <CardContent className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
-                <div className="rounded-lg border border-slate-200 bg-white p-3">
-                  <p className="text-[11px] text-slate-500">Project Approval Status</p>
-                  <div className="mt-1.5">
-                    <StatusTag status={linkedProject.status} />
-                  </div>
-                </div>
-                <div className="rounded-lg border border-slate-200 bg-white p-3">
-                  <p className="text-[11px] text-slate-500">Ticket Workflow Status</p>
-                  <div className="mt-1.5">
-                    <StatusTag status={ticket.status} />
-                  </div>
-                </div>
-                <div className="rounded-lg border border-slate-200 bg-white p-3">
-                  <p className="text-[11px] text-slate-500">Supervisor &amp; Revisions</p>
-                  <p className="mt-1.5 font-semibold text-slate-900">
-                    {linkedProject.supervisor} · {ticket.projectRevisionCount ?? 0} rev(s)
-                  </p>
-                </div>
               </CardContent>
             </Card>
           )}
 
-          {/* Attachments */}
-          <Card className="shadow-none">
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <div>
-                <CardTitle className="text-sm font-semibold text-slate-900">
-                  Attachments
+          {ticket.teamDetails && (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 font-display text-sm font-bold text-slate-900">
+                  <Users className="h-4 w-4 text-[#1a73e8]" />
+                  Team Request
                 </CardTitle>
-                <CardDescription className="text-xs">
-                  Stored privately with role-based download verification.
-                </CardDescription>
-              </div>
-              <span className="text-xs text-slate-500 tabular-nums">
-                {attachments.length} file(s)
-              </span>
-            </CardHeader>
-            <CardContent>
-              {attachments.length === 0 ? (
-                <p className="text-xs text-slate-500">No files attached to this ticket yet.</p>
-              ) : (
-                <ul className="divide-y divide-slate-100">
-                  {attachments.map((att) => (
-                    <li
-                      key={att.id}
-                      className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
-                          <FileText className="h-4 w-4" />
-                        </span>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <p className="text-xs font-semibold text-slate-900">
-                              {att.fileName}
-                            </p>
-                            {att.visibility === 'internal' && (
-                              <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                                <Lock className="h-2.5 w-2.5" />
-                                Internal
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-500">
-                            {formatAttachmentSize(att.sizeBytes)} · Uploaded by{' '}
-                            {att.uploadedByName} ({att.uploadedByRole}) · {att.createdAt}
-                          </p>
-                        </div>
-                      </div>
-                      <a
-                        href={`/api/tickets/attachments/${encodeURIComponent(att.id)}`}
-                        download={att.fileName}
-                        className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        Download
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Conversation Thread */}
-          <Card className="shadow-none">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <MessageSquare className="h-4 w-4 text-[var(--bx-accent)]" />
-                Conversation &amp; Staff Notes
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Public replies notify the requester. Private internal notes are restricted to authorized staff and never sent to students.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {messages.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
-                  No replies recorded on this ticket yet.
+              </CardHeader>
+              <CardContent className="space-y-2 text-xs">
+                <p className="font-semibold text-slate-900">
+                  {ticket.teamDetails.requestType}
                 </p>
-              ) : (
-                <ul className="space-y-3">
-                  {messages.map((msg) => {
-                    const isInternal = msg.visibility === 'internal';
-                    const isInfoReq = msg.messageType === 'info_request';
-                    return (
-                      <li
-                        key={msg.id}
-                        className={`rounded-xl border p-4 ${
-                          isInternal
-                            ? 'border-amber-300 bg-amber-50/70'
-                            : isInfoReq
-                              ? 'border-sky-200 bg-sky-50/60'
-                              : 'border-slate-200 bg-slate-50/60'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-slate-900">
-                              {msg.authorName}
-                            </span>
-                            <span className="text-slate-500">· {msg.authorRole}</span>
-                            {isInternal ? (
-                              <span className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
-                                <Lock className="h-2.5 w-2.5" />
-                                Private Internal Note
-                              </span>
-                            ) : isInfoReq ? (
-                              <span className="rounded border border-sky-200 bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900">
-                                More Info Requested
-                              </span>
-                            ) : (
-                              <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
-                                Public Reply
-                              </span>
-                            )}
-                          </div>
-                          <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-                            {msg.createdAt}
-                          </span>
-                        </div>
-                        <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-800">
-                          {msg.body}
-                        </p>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+                {ticket.teamDetails.targetMemberName && (
+                  <p className="text-slate-600">
+                    Member: <strong>{ticket.teamDetails.targetMemberName}</strong>
+                  </p>
+                )}
+                {ticket.teamDetails.targetMemberStudentId && (
+                  <p className="font-mono text-slate-500">
+                    {ticket.teamDetails.targetMemberStudentId}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
 
-              {(permissions.canReply || permissions.canInternalNote) && (
-                <form
-                  onSubmit={handleSendMessage}
-                  className="space-y-3 border-t border-slate-200 pt-4"
-                >
-                  <Tabs
-                    value={composerMode}
-                    onValueChange={(v) => {
-                      if (v === 'public' || v === 'info_request' || v === 'internal') {
-                        setComposerMode(v);
-                      }
-                    }}
-                  >
-                    <TabsList className="h-auto flex-wrap gap-1 border border-slate-200 bg-slate-50 p-1">
-                      {permissions.canReply && (
-                        <TabsTrigger value="public" className="px-3 py-1 text-xs">
-                          Public Reply
-                        </TabsTrigger>
-                      )}
+        {/* Center Column: Tabbed Conversation, Internal Notes, Attachments, Activity Log */}
+        <div className="lg:col-span-6">
+          <Card className="overflow-hidden py-0">
+            <Tabs
+              value={activeTab}
+              onValueChange={(v) => setActiveTab(v as TicketTab)}
+            >
+              <div className="px-5 pt-2">
+                <TabsList>
+                  <TabsTrigger value="conversation">
+                    <MessageSquare className="h-3.5 w-3.5" />
+                    Conversation
+                    <span className="rounded-full bg-[#e6f0ff] px-2 py-0.5 text-[11px] font-semibold text-[#1d4ed8] tabular-nums">
+                      {publicMessages.length}
+                    </span>
+                  </TabsTrigger>
+
+                  {permissions.canInternalNote && (
+                    <TabsTrigger value="internal">
+                      <Lock className="h-3.5 w-3.5" />
+                      Internal Notes
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums">
+                        {internalMessages.length}
+                      </span>
+                    </TabsTrigger>
+                  )}
+
+                  <TabsTrigger value="attachments">
+                    <Paperclip className="h-3.5 w-3.5" />
+                    Attachments
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+                      {attachments.length}
+                    </span>
+                  </TabsTrigger>
+
+                  <TabsTrigger value="activity">
+                    <History className="h-3.5 w-3.5" />
+                    Activity Log
+                  </TabsTrigger>
+                </TabsList>
+              </div>
+
+              <div className="p-5">
+                <TabsContent value="conversation" className="mt-0 space-y-4">
+                  {/* Original Description */}
+                  <div className="rounded-xl border border-blue-100 bg-[#f6f9ff] p-4">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-900">
+                        {ticket.requesterName} · Issue Description
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                        {ticket.createdAt}
+                      </span>
+                    </div>
+                    <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                      {ticket.description}
+                    </p>
+                  </div>
+
+                  {/* Public Messages */}
+                  {publicMessages.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                      No replies recorded on this ticket yet.
+                    </p>
+                  ) : (
+                    <ul className="space-y-3">
+                      {publicMessages.map((msg) => {
+                        const isInfoReq = msg.messageType === 'info_request';
+                        return (
+                          <li
+                            key={msg.id}
+                            className={`rounded-xl border p-4 ${
+                              isInfoReq
+                                ? 'border-sky-200 bg-sky-50/70'
+                                : 'border-slate-200/80 bg-white'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <div className="flex items-center gap-2">
+                                <AvatarMonogram name={msg.authorName} size="sm" tone="accent" />
+                                <div>
+                                  <span className="font-semibold text-slate-900">
+                                    {msg.authorName}
+                                  </span>{' '}
+                                  <span className="text-slate-500">· {msg.authorRole}</span>
+                                </div>
+                                {isInfoReq && (
+                                  <span className="rounded-full border border-sky-200 bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
+                                    Info Requested
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                                {msg.createdAt}
+                              </span>
+                            </div>
+                            <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-800">
+                              {msg.body}
+                            </p>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+
+                  {permissions.canReply && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void postReply(
+                          composerMode === 'info_request' ? 'info_request' : 'public',
+                        );
+                      }}
+                      className="space-y-3 border-t border-slate-100 pt-4"
+                    >
                       {permissions.canEdit && ticket.status !== 'Closed' && (
-                        <TabsTrigger value="info_request" className="px-3 py-1 text-xs">
-                          Request More Info
-                        </TabsTrigger>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setComposerMode('public')}
+                            className={`rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                              composerMode !== 'info_request'
+                                ? 'bg-[#e6f0ff] font-semibold text-[#1d4ed8]'
+                                : 'text-slate-500 hover:text-slate-800'
+                            }`}
+                          >
+                            Public Reply
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setComposerMode('info_request')}
+                            className={`rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                              composerMode === 'info_request'
+                                ? 'bg-sky-100 font-semibold text-sky-900'
+                                : 'text-slate-500 hover:text-slate-800'
+                            }`}
+                          >
+                            Request More Info
+                          </button>
+                        </div>
                       )}
-                      {permissions.canInternalNote && (
-                        <TabsTrigger
-                          value="internal"
-                          className="gap-1 px-3 py-1 text-xs data-active:bg-amber-100 data-active:text-amber-900"
-                        >
-                          <Lock className="h-3 w-3" />
-                          Private Internal Note
-                        </TabsTrigger>
-                      )}
-                    </TabsList>
-                  </Tabs>
 
-                  <Textarea
-                    rows={3}
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder={
-                      composerMode === 'internal'
-                        ? 'Write a private staff note (never visible to students or emailed)...'
-                        : composerMode === 'info_request'
-                          ? 'Ask the student for additional files or clarification (sets ticket to Waiting for Student)...'
-                          : 'Write a public reply...'
-                    }
-                    className={
-                      composerMode === 'internal'
-                        ? 'border-amber-300 bg-amber-50/40'
-                        : undefined
-                    }
-                  />
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        multiple
-                        className="hidden"
-                        onChange={(e) => void handleUploadAttachments(e.target.files)}
+                      <Textarea
+                        rows={3}
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        placeholder={
+                          composerMode === 'info_request'
+                            ? 'Ask the student for clarification or additional files (sets ticket to Waiting for Student)...'
+                            : 'Type a reply...'
+                        }
                       />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={uploadingAtt}
-                        onClick={() => fileInputRef.current?.click()}
-                        className="gap-1.5 text-xs"
-                      >
-                        <Paperclip className="h-3.5 w-3.5" />
-                        {uploadingAtt ? 'Uploading…' : 'Attach files'}
-                      </Button>
-                      {replyAttachments.length > 0 && (
-                        <span className="text-xs text-slate-600">
-                          {replyAttachments.length} file(s) staged
-                        </span>
-                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            multiple
+                            className="hidden"
+                            onChange={(e) => void handleUploadAttachments(e.target.files)}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={uploadingAtt}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="gap-1.5 text-xs"
+                          >
+                            <Paperclip className="h-3.5 w-3.5" />
+                            {uploadingAtt ? 'Uploading…' : 'Attach files'}
+                          </Button>
+                          {replyAttachments.length > 0 && (
+                            <span className="text-xs text-slate-600">
+                              {replyAttachments.length} file(s) staged
+                            </span>
+                          )}
+                        </div>
+
+                        <Button
+                          type="submit"
+                          disabled={!replyText.trim() || sendingMsg || uploadingAtt}
+                          className="gap-1.5 text-xs"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          {sendingMsg
+                            ? 'Sending…'
+                            : composerMode === 'info_request'
+                              ? 'Request Info'
+                              : 'Send Reply'}
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+                </TabsContent>
+
+                {permissions.canInternalNote && (
+                  <TabsContent value="internal" className="mt-0 space-y-4">
+                    <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+                      <Lock className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+                      <span>
+                        Private internal notes are restricted to authorized institutional staff and never shown to students.
+                      </span>
                     </div>
 
-                    <Button
-                      type="submit"
-                      disabled={!replyText.trim() || sendingMsg || uploadingAtt}
-                      className={`gap-1.5 text-xs ${
-                        composerMode === 'internal'
-                          ? 'bg-amber-700 text-white hover:bg-amber-800'
-                          : 'bx-accent-btn'
-                      }`}
+                    {internalMessages.length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-amber-200 p-4 text-center text-xs text-slate-500">
+                        No internal staff notes added yet.
+                      </p>
+                    ) : (
+                      <ul className="space-y-3">
+                        {internalMessages.map((msg) => (
+                          <li
+                            key={msg.id}
+                            className="rounded-xl border border-amber-200 bg-amber-50/60 p-4"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-slate-900">
+                                {msg.authorName} ·{' '}
+                                <span className="font-normal text-slate-500">{msg.authorRole}</span>
+                              </span>
+                              <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                                {msg.createdAt}
+                              </span>
+                            </div>
+                            <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-800">
+                              {msg.body}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void postReply('internal');
+                      }}
+                      className="space-y-3 border-t border-slate-100 pt-4"
                     >
-                      <Send className="h-3.5 w-3.5" />
-                      {sendingMsg
-                        ? 'Saving…'
-                        : composerMode === 'internal'
-                          ? 'Save Internal Note'
-                          : composerMode === 'info_request'
-                            ? 'Request Info'
-                            : 'Send Reply'}
-                    </Button>
-                  </div>
-                </form>
-              )}
-            </CardContent>
+                      <Textarea
+                        rows={3}
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        placeholder="Write a private staff note (never visible to students or emailed)..."
+                        className="border-amber-300 bg-amber-50/30"
+                      />
+                      <div className="flex justify-end">
+                        <Button
+                          type="submit"
+                          disabled={!replyText.trim() || sendingMsg}
+                          className="gap-1.5 bg-amber-700 text-xs text-white hover:bg-amber-800"
+                        >
+                          <Lock className="h-3.5 w-3.5" />
+                          {sendingMsg ? 'Saving…' : 'Save Internal Note'}
+                        </Button>
+                      </div>
+                    </form>
+                  </TabsContent>
+                )}
+
+                <TabsContent value="attachments" className="mt-0">
+                  {attachments.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                      No files attached to this ticket yet.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
+                      {attachments.map((att) => (
+                        <li
+                          key={att.id}
+                          className="flex flex-col gap-2 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="flex items-center gap-3">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#1a73e8]">
+                              <FileText className="h-4 w-4" />
+                            </span>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <p className="text-xs font-semibold text-slate-900">
+                                  {att.fileName}
+                                </p>
+                                {att.visibility === 'internal' && (
+                                  <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                    <Lock className="h-2.5 w-2.5" />
+                                    Internal
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500">
+                                {formatAttachmentSize(att.sizeBytes)} · Uploaded by{' '}
+                                {att.uploadedByName} · {att.createdAt}
+                              </p>
+                            </div>
+                          </div>
+                          <a
+                            href={`/api/tickets/attachments/${encodeURIComponent(att.id)}`}
+                            download={att.fileName}
+                            className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-blue-50/40"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Download
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </TabsContent>
+
+                <TabsContent value="activity" className="mt-0 space-y-5">
+                  <ul className="space-y-3 text-xs">
+                    {activities.map((act) => (
+                      <li
+                        key={act.id}
+                        className="rounded-xl border border-slate-100 bg-[#f8faff] p-3.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900">{act.action}</span>
+                          <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                            {act.createdAt}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {act.actorName} ({act.actorRole})
+                        </p>
+                        {(act.previousValue || act.newValue) && (
+                          <p className="mt-1 text-[11px] font-medium text-slate-700">
+                            {act.previousValue ? `${act.previousValue} → ` : ''}
+                            {act.newValue}
+                          </p>
+                        )}
+                        {act.reasonOrNote && (
+                          <p className="mt-1 text-[11px] text-slate-600">{act.reasonOrNote}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+
+                  {emailDeliveries.length > 0 && (
+                    <div className="space-y-2.5 border-t border-slate-100 pt-4">
+                      <h3 className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                        <Mail className="h-3.5 w-3.5 text-[#1a73e8]" />
+                        Email Notifications
+                      </h3>
+                      <ul className="space-y-2 text-xs">
+                        {emailDeliveries.map((del) => (
+                          <li
+                            key={del.id}
+                            className="rounded-xl border border-slate-200/80 bg-white p-3"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-900">
+                                {del.eventType.replace(/_/g, ' ')}
+                              </span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                                  del.status === 'failed'
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : del.status === 'sent'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-blue-100 text-[#1d4ed8]'
+                                }`}
+                              >
+                                {del.status}
+                              </span>
+                            </div>
+                            <p className="mt-1 truncate text-[11px] text-slate-500">
+                              To: {del.recipients.join(', ')}
+                            </p>
+                            {del.errorMessage && (
+                              <p className="mt-1 text-[11px] text-rose-700">{del.errorMessage}</p>
+                            )}
+                            {del.status === 'failed' && permissions.canEdit && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => void handleRetryEmail(del.id)}
+                                className="mt-2 h-7 gap-1 text-[11px]"
+                              >
+                                <RefreshCw className="h-3 w-3" />
+                                Retry Delivery
+                              </Button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </TabsContent>
+              </div>
+            </Tabs>
           </Card>
         </div>
 
-        {/* Right Sidebar */}
-        <div className="space-y-6">
-          {/* Ticket Controls */}
-          <Card className="shadow-none">
+        {/* Right Column: Actions & Ownership Controls */}
+        <div className="space-y-5 lg:col-span-3">
+          <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Ticket Controls &amp; Ownership
+              <CardTitle className="font-display text-sm font-bold text-slate-900">
+                Actions
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4 text-xs">
-              <dl className="space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-slate-500">Assigned Admin</dt>
-                  <dd className="font-semibold text-slate-900">
+              <div className="space-y-1">
+                <p className="text-[11px] text-slate-500">Assign To</p>
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-[#f8faff] px-3 py-2">
+                  <span className="truncate font-semibold text-slate-900">
                     {ticket.assignedAdminName ?? 'Unassigned'}
-                  </dd>
+                  </span>
+                  {permissions.canAssign && (
+                    <button
+                      type="button"
+                      onClick={() => setAssignModalOpen(true)}
+                      className="text-[11px] font-semibold text-[#1a73e8] hover:underline cursor-pointer"
+                    >
+                      Change
+                    </button>
+                  )}
                 </div>
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-slate-500">Department</dt>
-                  <dd className="font-medium text-slate-900">
-                    {ticket.departmentCode ?? 'General'}
-                  </dd>
-                </div>
-                {ticket.studentId && (
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Student ID</dt>
-                    <dd className="font-mono font-medium text-slate-900">
-                      {ticket.studentId}
-                    </dd>
-                  </div>
-                )}
-                {ticket.contactInfo && (
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Contact</dt>
-                    <dd className="font-medium text-slate-900">{ticket.contactInfo}</dd>
-                  </div>
-                )}
-                {ticket.slaLabel && (
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Target SLA</dt>
-                    <dd className="font-medium text-slate-900">{ticket.slaLabel}</dd>
-                  </div>
-                )}
-              </dl>
+              </div>
 
               {permissions.canEdit && ticket.status !== 'Closed' && (
                 <>
-                  <Separator />
-                  <div className="space-y-3">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="detail-priority" className="text-xs">
-                        Priority
-                      </Label>
-                      <Select
-                        value={ticket.priority}
-                        onValueChange={(v) => v && void handlePriorityChange(v as TicketPriority)}
-                      >
-                        <SelectTrigger id="detail-priority" className="w-full text-xs">
-                          <SelectValue>{ticket.priority}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {TICKET_PRIORITIES.map((p) => (
-                            <SelectItem key={p} value={p}>
-                              {p}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="detail-status" className="text-xs">
-                        Ticket Status
-                      </Label>
-                      <Select
-                        value={ticket.status}
-                        onValueChange={(v) => v && void handleStatusChange(v as TicketStatus)}
-                      >
-                        <SelectTrigger id="detail-status" className="w-full text-xs">
-                          <SelectValue>{ticket.status}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="New">New</SelectItem>
-                          <SelectItem value="Assigned">Assigned</SelectItem>
-                          <SelectItem value="In Progress">In Progress</SelectItem>
-                          <SelectItem value="Waiting for Student">Waiting for Student</SelectItem>
-                          <SelectItem value="Resolved">Resolved</SelectItem>
-                          <SelectItem value="Closed">Closed…</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    {permissions.canEscalate && !ticket.escalated && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setEscalateModalOpen(true)}
-                        className="w-full gap-1.5 border-rose-200 bg-rose-50 text-xs text-rose-700 hover:bg-rose-100"
-                      >
-                        <AlertTriangle className="h-3.5 w-3.5" />
-                        Escalate Ticket
-                      </Button>
-                    )}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="detail-status" className="text-xs">
+                      Update Status
+                    </Label>
+                    <Select
+                      value={ticket.status}
+                      onValueChange={(v) => v && void handleStatusChange(v as TicketStatus)}
+                    >
+                      <SelectTrigger id="detail-status" className="w-full text-xs">
+                        <SelectValue>{ticket.status}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="New">New</SelectItem>
+                        <SelectItem value="Assigned">Assigned</SelectItem>
+                        <SelectItem value="In Progress">In Progress</SelectItem>
+                        <SelectItem value="Waiting for Student">Waiting for Student</SelectItem>
+                        <SelectItem value="Resolved">Resolved</SelectItem>
+                        <SelectItem value="Closed">Closed…</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="detail-priority" className="text-xs">
+                      Priority
+                    </Label>
+                    <Select
+                      value={ticket.priority}
+                      onValueChange={(v) => v && void handlePriorityChange(v as TicketPriority)}
+                    >
+                      <SelectTrigger id="detail-priority" className="w-full text-xs">
+                        <SelectValue>{ticket.priority}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {TICKET_PRIORITIES.map((p) => (
+                          <SelectItem key={p} value={p}>
+                            {p}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {permissions.canEscalate && !ticket.escalated && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setEscalateModalOpen(true)}
+                      className="w-full gap-1.5 border-rose-200 bg-rose-50 text-xs text-rose-700 hover:bg-rose-100"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      Escalate Ticket
+                    </Button>
+                  )}
                 </>
               )}
             </CardContent>
           </Card>
 
-          {/* Resolution / Closure / Reopening History */}
           {(ticket.resolutionReason || ticket.closedAt || ticket.reopenedAt) && (
-            <Card className="shadow-none">
+            <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-semibold text-slate-900">
-                  Resolution &amp; Closure Record
+                <CardTitle className="font-display text-sm font-bold text-slate-900">
+                  Resolution Record
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
                 {ticket.resolutionReason && (
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <div className="rounded-xl border border-slate-200/80 bg-[#f8faff] p-3">
                     <p className="font-semibold text-slate-900">
                       {ticket.resolutionType ?? 'Resolution'}
                     </p>
@@ -1112,10 +1216,10 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
                 )}
 
                 {ticket.reopenedAt && (
-                  <div className="rounded-lg border border-purple-200 bg-purple-50/70 p-3">
-                    <p className="font-semibold text-purple-900">Reopened Record</p>
-                    <p className="mt-1 text-purple-800">{ticket.reopeningReason}</p>
-                    <p className="mt-1.5 font-mono text-[11px] text-purple-700">
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3">
+                    <p className="font-semibold text-indigo-900">Reopened Record</p>
+                    <p className="mt-1 text-indigo-800">{ticket.reopeningReason}</p>
+                    <p className="mt-1.5 font-mono text-[11px] text-indigo-700">
                       Reopened by {ticket.reopenedByName} on {ticket.reopenedAt}
                     </p>
                   </div>
@@ -1124,11 +1228,10 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
             </Card>
           )}
 
-          {/* Assignment History (Staff only) */}
           {assignmentHistory.length > 0 && (
-            <Card className="shadow-none">
+            <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-semibold text-slate-900">
+                <CardTitle className="font-display text-sm font-bold text-slate-900">
                   Assignment History
                 </CardTitle>
               </CardHeader>
@@ -1155,102 +1258,6 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
               </CardContent>
             </Card>
           )}
-
-          {/* Email Deliveries (Staff only) */}
-          {emailDeliveries.length > 0 && (
-            <Card className="shadow-none">
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <Mail className="h-4 w-4 text-[var(--bx-accent)]" />
-                  Email Notifications
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ul className="space-y-2.5 text-xs">
-                  {emailDeliveries.map((del) => (
-                    <li
-                      key={del.id}
-                      className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900">
-                          {del.eventType.replace(/_/g, ' ')}
-                        </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
-                            del.status === 'failed'
-                              ? 'bg-rose-100 text-rose-800'
-                              : del.status === 'sent'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-blue-100 text-blue-800'
-                          }`}
-                        >
-                          {del.status}
-                        </span>
-                      </div>
-                      <p className="mt-1 truncate text-[11px] text-slate-600">
-                        To: {del.recipients.join(', ')}
-                      </p>
-                      {del.errorMessage && (
-                        <p className="mt-1 text-[11px] text-rose-700">{del.errorMessage}</p>
-                      )}
-                      {del.status === 'failed' && permissions.canEdit && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void handleRetryEmail(del.id)}
-                          className="mt-2 h-7 gap-1 bg-white text-[11px]"
-                        >
-                          <RefreshCw className="h-3 w-3" />
-                          Retry Delivery
-                        </Button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Complete Activity Timeline */}
-          <Card className="shadow-none">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <History className="h-4 w-4 text-[var(--bx-accent)]" />
-                Activity History
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ul className="space-y-3 text-xs">
-                {activities.map((act) => (
-                  <li
-                    key={act.id}
-                    className="border-b border-slate-100 pb-2.5 last:border-b-0 last:pb-0"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-900">{act.action}</span>
-                      <span className="font-mono text-[10px] text-slate-400 tabular-nums">
-                        {act.createdAt}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-slate-500">
-                      {act.actorName} ({act.actorRole})
-                    </p>
-                    {(act.previousValue || act.newValue) && (
-                      <p className="mt-0.5 text-[11px] text-slate-600">
-                        {act.previousValue ? `${act.previousValue} → ` : ''}
-                        {act.newValue}
-                      </p>
-                    )}
-                    {act.reasonOrNote && (
-                      <p className="mt-1 text-[11px] text-slate-700">{act.reasonOrNote}</p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
         </div>
       </div>
 
@@ -1291,9 +1298,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
                         <AvatarMonogram name={a.name} size="sm" tone="accent" />
                         <span>
                           {a.name} · {a.title ?? a.role}{' '}
-                          {a.departmentScopes?.length
-                            ? `[${a.departmentScopes.join(', ')}]`
-                            : ''}
+                          {a.departmentScopes?.length ? `[${a.departmentScopes.join(', ')}]` : ''}
                         </span>
                       </div>
                     </SelectItem>
@@ -1324,7 +1329,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
               <Button
                 type="submit"
                 disabled={assigning || !selectedAssigneeId}
-                className="bx-accent-btn text-xs"
+                className="text-xs"
               >
                 {assigning ? 'Assigning…' : 'Confirm Assignment'}
               </Button>
@@ -1384,7 +1389,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={resolving} className="bx-accent-btn text-xs">
+              <Button type="submit" disabled={resolving} className="text-xs">
                 {resolving ? 'Resolving…' : 'Mark Resolved'}
               </Button>
             </DialogFooter>
@@ -1443,7 +1448,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={closing} className="bx-accent-btn text-xs">
+              <Button type="submit" disabled={closing} className="text-xs">
                 {closing ? 'Closing…' : 'Close Ticket'}
               </Button>
             </DialogFooter>
@@ -1482,7 +1487,7 @@ export function TicketDetailPage({ ticketId }: { ticketId: string }) {
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={reopening} className="bx-accent-btn text-xs">
+              <Button type="submit" disabled={reopening} className="text-xs">
                 {reopening ? 'Reopening…' : 'Reopen Ticket'}
               </Button>
             </DialogFooter>

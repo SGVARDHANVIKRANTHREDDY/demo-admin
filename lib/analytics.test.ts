@@ -5,6 +5,8 @@ import {
   buildProjectDecisionEmail,
   buildRoleFormattedDispatches,
   computeDashboardMetrics,
+  computeDepartmentPerformance,
+  computeProjectSubmissionsLast6Months,
   countAuditLogScopes,
   countMailboxFolders,
   countStudentStatuses,
@@ -501,4 +503,56 @@ test('email attachment sanitization, size formatting, and security checks behave
 
   const empty = validateAttachmentMetadata({ fileName: 'notes.txt', sizeBytes: 0 });
   assert.equal(empty.valid, false);
+});
+
+test('computeProjectSubmissionsLast6Months groups submissions chronologically across trailing 6 months', () => {
+  const initialPoints = computeProjectSubmissionsLast6Months(
+    INITIAL_BUILDX_STATE.projects,
+    new Date(2026, 2, 1),
+  );
+  assert.equal(initialPoints.length, 6);
+  const totalInWindow = initialPoints.reduce((acc, point) => acc + point.count, 0);
+  assert.ok(totalInWindow > 0);
+  assert.equal(initialPoints[5]?.monthKey, '2026-11');
+  assert.equal(initialPoints[5]?.label, 'Nov');
+
+  const futureWindowPoints = computeProjectSubmissionsLast6Months(
+    INITIAL_BUILDX_STATE.projects,
+    new Date(2027, 0, 15),
+  );
+  assert.equal(futureWindowPoints[5]?.monthKey, '2027-01');
+  assert.equal(futureWindowPoints[5]?.label, 'Jan');
+
+  const sampleProjects = [
+    { ...INITIAL_BUILDX_STATE.projects[0], id: 't1', submittedDate: '2026-07-05' },
+    { ...INITIAL_BUILDX_STATE.projects[0], id: 't2', submittedDate: '2026-09-12' },
+    { ...INITIAL_BUILDX_STATE.projects[0], id: 't3', submittedDate: '2026-12-01' },
+    { ...INITIAL_BUILDX_STATE.projects[0], id: 't4', submittedDate: '2026-12-18' },
+  ];
+  const points = computeProjectSubmissionsLast6Months(sampleProjects, new Date(2026, 11, 15));
+  assert.deepEqual(
+    points.map((p) => [p.monthKey, p.label, p.count]),
+    [
+      ['2026-07', 'Jul', 1],
+      ['2026-08', 'Aug', 0],
+      ['2026-09', 'Sep', 1],
+      ['2026-10', 'Oct', 0],
+      ['2026-11', 'Nov', 0],
+      ['2026-12', 'Dec', 2],
+    ],
+  );
+});
+
+test('computeDepartmentPerformance computes per-department project counts and verified rates', () => {
+  const rows = computeDepartmentPerformance(
+    INITIAL_BUILDX_STATE.departments,
+    INITIAL_BUILDX_STATE.projects,
+  );
+  assert.equal(rows.length, INITIAL_BUILDX_STATE.departments.length);
+  for (let i = 1; i < rows.length; i += 1) {
+    assert.ok(rows[i - 1].projectsCount >= rows[i].projectsCount);
+  }
+  const topRow = rows[0];
+  assert.ok(topRow.projectsCount > 0);
+  assert.ok(topRow.verifiedRate >= 0 && topRow.verifiedRate <= 100);
 });

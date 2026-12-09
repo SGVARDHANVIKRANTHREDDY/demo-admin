@@ -30,8 +30,10 @@ import type {
   EmailCampaignLog,
   EmailTemplate,
   EmailTemplateCategory,
+  EventSummaryStats,
   MailMessage,
   MailRecipientRef,
+  NotificationItem,
   PlatformSettings,
   Principal,
   ProjectDocument,
@@ -215,6 +217,56 @@ async function withDbMutation<T>(
   }
 }
 
+function getQuickEventStatsSnapshot(): EventSummaryStats {
+  const sqlite = getDb();
+  const today = new Date().toISOString().slice(0, 10);
+  const evRow = sqlite
+    .prepare(
+      `SELECT
+         COUNT(*) AS total,
+         SUM(CASE WHEN status IN ('Published', 'Ongoing') AND event_date >= ? THEN 1 ELSE 0 END) AS upcoming,
+         SUM(CASE WHEN status = 'Published' THEN 1 ELSE 0 END) AS published,
+         SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) AS completed,
+         SUM(CASE WHEN status = 'Cancelled' THEN 1 ELSE 0 END) AS cancelled
+       FROM events`,
+    )
+    .get(today) as {
+      total: number | null;
+      upcoming: number | null;
+      published: number | null;
+      completed: number | null;
+      cancelled: number | null;
+    };
+  const regRow = sqlite
+    .prepare(
+      `SELECT COUNT(*) AS cnt FROM event_registrations WHERE status IN ('Confirmed', 'Pending Approval')`,
+    )
+    .get() as { cnt: number | null };
+  const taskRow = sqlite
+    .prepare(
+      `SELECT
+         SUM(CASE WHEN status != 'Completed' THEN 1 ELSE 0 END) AS open_cnt,
+         SUM(CASE WHEN status != 'Completed' AND due_date < ? THEN 1 ELSE 0 END) AS overdue_cnt
+       FROM event_tasks`,
+    )
+    .get(today) as { open_cnt: number | null; overdue_cnt: number | null };
+  const certRow = sqlite
+    .prepare(`SELECT COUNT(*) AS cnt FROM certificates WHERE validity_status = 'Valid'`)
+    .get() as { cnt: number | null };
+
+  return {
+    totalEvents: Number(evRow?.total ?? 0),
+    upcomingEvents: Number(evRow?.upcoming ?? 0),
+    publishedEvents: Number(evRow?.published ?? 0),
+    activeRegistrations: Number(regRow?.cnt ?? 0),
+    completedEvents: Number(evRow?.completed ?? 0),
+    cancelledEvents: Number(evRow?.cancelled ?? 0),
+    openTasks: Number(taskRow?.open_cnt ?? 0),
+    overdueTasks: Number(taskRow?.overdue_cnt ?? 0),
+    certificatesIssued: Number(certRow?.cnt ?? 0),
+  };
+}
+
 function buildPublicStateEnvelope(
   rawState: BuildXState,
   currentUser?: UserAccount | null,
@@ -228,6 +280,7 @@ function buildPublicStateEnvelope(
 
   const storageHealth = resolveDatabaseLocation();
   const ticketStats = resolvedUser ? getTicketSummaryStatsForUser(resolvedUser) : undefined;
+  const eventStats = getQuickEventStatsSnapshot();
 
   if (resolvedUser?.role === 'student') {
     const ownStudents = rawState.students.filter(
@@ -239,8 +292,11 @@ function buildPublicStateEnvelope(
     const ownProjects = rawState.projects.filter((p) =>
       isStudentAssociatedWithProject(resolvedUser, p),
     );
-    const ownNotifications = rawState.notifications.filter((n) =>
-      n.targetRoute.startsWith('/tickets') || n.targetRoute.startsWith('/projects'),
+    const ownNotifications = rawState.notifications.filter(
+      (n) =>
+        n.targetRoute.startsWith('/tickets') ||
+        n.targetRoute.startsWith('/projects') ||
+        n.targetRoute.startsWith('/events'),
     );
     return {
       ...rawState,
@@ -256,6 +312,7 @@ function buildPublicStateEnvelope(
       hasCustomPassword: Boolean(resolvedUser.hasPassword),
       currentUser: resolvedUser,
       ticketStats,
+      eventStats,
       storageHealth,
     };
   }
@@ -265,6 +322,7 @@ function buildPublicStateEnvelope(
     hasCustomPassword: Boolean(resolvedUser?.hasPassword ?? rawState.hasCustomPassword),
     currentUser: resolvedUser,
     ticketStats,
+    eventStats,
     storageHealth,
   };
 }
@@ -1838,6 +1896,184 @@ export async function deleteEmailTemplateOnServer(id: string): Promise<BuildXSta
           action: 'Settings Updated',
           summary: `Deleted email template "${target.title}"`,
           affectedEntity: target.title,
+        },
+        stamp,
+      ),
+    };
+
+    return { db: { ...db, state: nextState }, result: nextState };
+  });
+}
+
+export async function readBuildXRawState(): Promise<BuildXState> {
+  const persisted = await readDbFromDisk();
+  return persisted.state;
+}
+
+export async function appendBuildXNotificationAndAudit(input: {
+  actorUser?: UserAccount | null;
+  activityAction?: string;
+  activityTarget?: string;
+  audit?: {
+    action: AuditActionType;
+    summary: string;
+    affectedEntity?: string;
+    departmentCode?: string;
+    recipientsNotified?: number;
+    reasonOrNote?: string;
+    previousStatus?: string;
+    newStatus?: string;
+  };
+  notifications?: Array<{
+    id?: string;
+    title: string;
+    description: string;
+    targetRoute: string;
+  }>;
+}): Promise<BuildXState> {
+  return withDbMutation((db) => {
+    const prev = db.state;
+    const stamp = formatNowTimestamp();
+    const actorCtx = resolveActorContext(prev, undefined, input.actorUser);
+
+    let nextNotifications = prev.notifications;
+    if (input.notifications && input.notifications.length > 0) {
+      const additions: NotificationItem[] = [];
+      for (const item of input.notifications) {
+        const candidateId =
+          item.id ?? `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const alreadyExists = prev.notifications.some(
+          (existing) =>
+            existing.id === candidateId ||
+            (existing.title === item.title && existing.targetRoute === item.targetRoute),
+        );
+        if (!alreadyExists) {
+          additions.push({
+            id: candidateId,
+            title: item.title,
+            description: item.description,
+            timeLabel: 'Just now',
+            read: false,
+            targetRoute: item.targetRoute,
+          });
+        }
+      }
+      if (additions.length > 0) {
+        nextNotifications = [...additions, ...prev.notifications].slice(0, 60);
+      }
+    }
+
+    const nextState: BuildXState = {
+      ...prev,
+      notifications: nextNotifications,
+      activities:
+        input.activityAction && input.activityTarget
+          ? pushActivity(prev, actorCtx.actor, input.activityAction, input.activityTarget)
+          : prev.activities,
+      auditLogs: input.audit
+        ? pushAuditLog(
+            prev,
+            {
+              ...actorCtx,
+              action: input.audit.action,
+              summary: input.audit.summary,
+              affectedEntity: input.audit.affectedEntity,
+              departmentCode: input.audit.departmentCode,
+              recipientsNotified: input.audit.recipientsNotified,
+              reasonOrNote: input.audit.reasonOrNote,
+              previousStatus: input.audit.previousStatus,
+              newStatus: input.audit.newStatus,
+            },
+            stamp,
+          )
+        : prev.auditLogs,
+    };
+
+    return { db: { ...db, state: nextState }, result: nextState };
+  });
+}
+
+export async function recordPersonalizedEmailBatchLogInStore(input: {
+  actorUser?: UserAccount | null;
+  subject: string;
+  bodyPreview: string;
+  audienceSummary: string;
+  recipients: Array<{
+    name: string;
+    email: string;
+    departmentCode?: string;
+  }>;
+  deliveryMode: 'smtp' | 'server_queue';
+  auditSummary: string;
+  attachments?: EmailAttachmentMeta[];
+  rolePreviews?: Array<{
+    role: 'Student' | 'HOD' | 'Principal' | 'Custom';
+    recipientEmail: string;
+    formattedEmail: string;
+  }>;
+}): Promise<BuildXState> {
+  return withDbMutation((db) => {
+    const prev = db.state;
+    const stamp = formatNowTimestamp();
+    const actorCtx = resolveActorContext(prev, undefined, input.actorUser);
+    const verifiedAttachments = input.attachments ?? [];
+
+    const entry: EmailCampaignLog = {
+      id: `mail-batch-${Date.now()}`,
+      subject: input.subject.trim(),
+      audienceSummary: input.audienceSummary,
+      recipientCount: input.recipients.length,
+      sentAt: stamp,
+      senderEmail: prev.settings.email.senderEmail,
+      status: 'Sent',
+      deliveryMode: input.deliveryMode,
+      sampleRecipients: input.recipients.slice(0, 3).map((r) => r.email),
+      attachments: verifiedAttachments.length > 0 ? verifiedAttachments : undefined,
+      rolePreviews: input.rolePreviews,
+    };
+
+    const sentMailRecord: MailMessage = {
+      id: `msg-batch-${Date.now()}`,
+      folder: 'sent',
+      fromName: prev.settings.email.senderName,
+      fromEmail: prev.settings.email.senderEmail,
+      fromRole: actorCtx.actorRole,
+      to: input.recipients.slice(0, 100).map((r) => ({
+        name: r.name || r.email,
+        email: r.email,
+        role: 'Custom',
+        departmentCode: r.departmentCode,
+      })),
+      subject: input.subject.trim(),
+      body: input.bodyPreview.trim(),
+      snippet: buildMailSnippet(input.bodyPreview),
+      timestamp: stamp,
+      read: true,
+      starred: false,
+      category: 'Bulk Broadcast',
+      recipientCount: input.recipients.length,
+      deliveryMode: input.deliveryMode,
+      attachments: verifiedAttachments.length > 0 ? verifiedAttachments : undefined,
+    };
+
+    const nextState: BuildXState = {
+      ...prev,
+      emailLogs: [entry, ...prev.emailLogs],
+      mailbox: [sentMailRecord, ...(prev.mailbox ?? [])],
+      activities: pushActivity(
+        prev,
+        actorCtx.actor,
+        `dispatched personalized batch email to ${input.recipients.length} recipients:`,
+        entry.subject,
+      ),
+      auditLogs: pushAuditLog(
+        prev,
+        {
+          ...actorCtx,
+          action: 'Email Sent',
+          summary: input.auditSummary,
+          recipientsNotified: input.recipients.length,
+          affectedEntity: entry.subject,
         },
         stamp,
       ),

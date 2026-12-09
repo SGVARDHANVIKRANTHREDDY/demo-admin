@@ -32,6 +32,11 @@ export function GlobalCommandPalette() {
     { id: 'm-log', label: 'Audit Logs', meta: 'Approvals, student & admin activity', path: '/logs' },
     { id: 'm-eml', label: 'Email Management', meta: 'Mailbox, bulk & external file mail', path: '/email' },
     { id: 'm-tkt', label: 'Ticket Management', meta: 'All tickets, unassigned, project reviews & support', path: '/tickets' },
+    { id: 'm-evt', label: 'Event Management', meta: 'College, branch & association events', path: '/events' },
+    { id: 'm-evt-new', label: 'Create Event', meta: 'Launch or save event draft', path: '/events/new' },
+    { id: 'm-evt-reg', label: 'Event Registrations', meta: 'Registrations & attendance directory', path: '/events/registrations' },
+    { id: 'm-evt-tsk', label: 'Event Team & Tasks', meta: 'Admin task assignments & milestones', path: '/events/tasks' },
+    { id: 'm-evt-crt', label: 'Certificate Management', meta: 'Templates, bulk PDFs, ZIP & verification', path: '/events/certificates' },
     { id: 'm-set', label: 'Platform Settings', meta: 'General, notifications & security', path: '/settings' },
   ];
 

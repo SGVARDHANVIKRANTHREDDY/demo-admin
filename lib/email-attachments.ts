@@ -211,3 +211,103 @@ export async function deleteStoredAttachmentIfUnused(id: string): Promise<boolea
   ]);
   return true;
 }
+
+const MAX_MEDIA_ASSET_BYTES = 12 * 1024 * 1024;
+const ALLOWED_MEDIA_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+};
+
+function getPrivateMediaBaseDir(): string {
+  const dataDir = process.env.BUILDX_DATA_DIR
+    ? path.resolve(process.env.BUILDX_DATA_DIR)
+    : process.env.NODE_ENV === 'production'
+      ? path.join(os.tmpdir(), 'buildx-admin-console')
+      : path.resolve(process.cwd(), 'data');
+  return path.resolve(dataDir, 'media-assets');
+}
+
+export async function savePrivateMediaAsset(input: {
+  fileName: string;
+  mimeType: string;
+  buffer: Buffer;
+  allowPdf?: boolean;
+}): Promise<EmailAttachmentMeta> {
+  const cleanName = sanitizeAttachmentFileName(input.fileName);
+  const ext = cleanName.split('.').pop()?.toLowerCase() ?? '';
+  if (!ALLOWED_MEDIA_MIME[ext]) {
+    throw new Error('Only PNG, JPG, JPEG, WEBP, or PDF files are permitted.');
+  }
+  if (ext === 'pdf' && !input.allowPdf) {
+    throw new Error('Only PNG, JPG, JPEG, or WEBP image files are permitted.');
+  }
+  if (input.buffer.byteLength <= 0 || input.buffer.byteLength > MAX_MEDIA_ASSET_BYTES) {
+    throw new Error('File must be between 1 byte and 12 MB.');
+  }
+
+  // Basic magic byte verification
+  if (ext === 'png') {
+    const isPng = input.buffer.length >= 8 && input.buffer.readUInt32BE(0) === 0x89504e47;
+    if (!isPng) throw new Error('Uploaded file is not a valid PNG image.');
+  } else if (ext === 'jpg' || ext === 'jpeg') {
+    const isJpg = input.buffer.length >= 3 && input.buffer[0] === 0xff && input.buffer[1] === 0xd8;
+    if (!isJpg) throw new Error('Uploaded file is not a valid JPEG image.');
+  } else if (ext === 'pdf') {
+    const isPdf = input.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+    if (!isPdf) throw new Error('Uploaded file is not a valid PDF document.');
+  }
+
+  const baseDir = getPrivateMediaBaseDir();
+  await fs.mkdir(baseDir, { recursive: true });
+
+  const id = `med-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+  const binPath = resolveContainedPath(baseDir, `${id}.bin`);
+  const metaPath = resolveContainedPath(baseDir, `${id}.meta.json`);
+  if (!binPath || !metaPath) {
+    throw new Error('Failed to resolve private media storage path.');
+  }
+
+  const meta: EmailAttachmentMeta = {
+    id,
+    fileName: cleanName,
+    mimeType: ALLOWED_MEDIA_MIME[ext],
+    sizeBytes: input.buffer.byteLength,
+  };
+
+  await fs.writeFile(binPath, input.buffer);
+  await fs.writeFile(metaPath, JSON.stringify(meta, null, 2), 'utf8');
+  return meta;
+}
+
+export async function readPrivateMediaAsset(id: string): Promise<StoredAttachmentPayload | null> {
+  if (!isValidAttachmentId(id)) return null;
+  const baseDir = getPrivateMediaBaseDir();
+  const binPath = resolveContainedPath(baseDir, `${id}.bin`);
+  const metaPath = resolveContainedPath(baseDir, `${id}.meta.json`);
+  if (!binPath || !metaPath) return null;
+
+  try {
+    const [rawMeta, buffer] = await Promise.all([
+      fs.readFile(metaPath, 'utf8'),
+      fs.readFile(binPath),
+    ]);
+    const parsed = JSON.parse(rawMeta) as Partial<EmailAttachmentMeta>;
+    if (!parsed || parsed.id !== id || typeof parsed.fileName !== 'string') {
+      return null;
+    }
+    return {
+      meta: {
+        id,
+        fileName: sanitizeAttachmentFileName(parsed.fileName),
+        mimeType: parsed.mimeType ?? 'application/octet-stream',
+        sizeBytes: buffer.byteLength,
+      },
+      buffer,
+    };
+  } catch {
+    return null;
+  }
+}

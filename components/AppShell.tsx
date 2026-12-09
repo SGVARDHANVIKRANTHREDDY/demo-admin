@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Image from 'next/image';
 import { LogIn } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Button } from '@/components/ui/button';
@@ -26,6 +27,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     document.documentElement.setAttribute('data-page', activePageKey);
   }, [activePageKey]);
 
+  if (route.startsWith('/verify')) {
+    return (
+      <div className="min-h-screen bg-[#f4f7fc] text-slate-900">
+        {children}
+        <Toaster position="bottom-right" />
+      </div>
+    );
+  }
+
   if (isSignedOut) {
     const platformName = state.settings.general.platformName || 'BuildX';
     const platformHandle = platformName.trim().toLowerCase() || 'buildx';
@@ -50,17 +60,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div
         data-page={activePageKey}
-        className="flex min-h-screen items-center justify-center bg-slate-50/70 p-4 text-slate-900"
+        className="flex min-h-screen items-center justify-center bg-[#f4f7fc] p-4 text-slate-900"
       >
-        <Card className="w-full max-w-md border-slate-200 shadow-xs">
+        <Card className="w-full max-w-md rounded-2xl border-slate-200/80 shadow-sm">
           <CardContent className="space-y-5 px-6 py-8">
             <div className="space-y-2 text-center">
-              <div
-                className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl text-sm font-bold text-white"
-                style={{ backgroundColor: 'var(--bx-accent)' }}
-              >
-                BX
-              </div>
+              <Image
+                src="/assets/brand_buildx_x_mark.png"
+                alt={platformName}
+                width={44}
+                height={44}
+                className="mx-auto h-11 w-11 object-contain"
+              />
               <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
                 Sign in to {platformName}
               </h1>
@@ -126,7 +137,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div
       data-page={activePageKey}
-      className="flex min-h-screen bg-slate-50/70 text-slate-900"
+      className="flex min-h-screen bg-[#f4f7fc] text-slate-900"
     >
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">

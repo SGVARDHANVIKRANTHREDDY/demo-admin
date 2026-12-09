@@ -8,6 +8,7 @@ import {
   Inbox,
   Mail,
   MailOpen,
+  Menu,
   Paperclip,
   PenSquare,
   Plus,
@@ -469,6 +470,7 @@ export function MailboxClientPanel({
   const { state, navigate, mutateMail, bulkMutateMail } = useBuildX();
   const mailbox = useMemo(() => state.mailbox ?? [], [state.mailbox]);
 
+  const [folderMenuOpen, setFolderMenuOpen] = useState(false);
   const [folder, setFolder] = useState<MailFolder>('inbox');
   const [filterMode, setFilterMode] = useState<'all' | 'unread' | 'starred'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -669,90 +671,108 @@ export function MailboxClientPanel({
     <>
       <Card id="mailbox-workspace" className="overflow-hidden py-0 shadow-none">
         <div className="grid grid-cols-1 lg:grid-cols-12">
-          {/* Folder Rail */}
-          <aside
-            aria-label="Mailbox folders"
-            className="border-b border-slate-200 bg-slate-50/70 p-4 lg:col-span-3 lg:border-r lg:border-b-0 xl:col-span-2"
-          >
-            <Button
-              type="button"
-              onClick={openNewCompose}
-              className="w-full justify-center gap-2 text-xs"
+          {/* Collapsible Folder Menu (visible only when menu icon is clicked) */}
+          {folderMenuOpen && (
+            <aside
+              id="mailbox-folder-menu"
+              aria-label="Mailbox folders"
+              className="border-b border-slate-200 bg-slate-50/70 p-4 lg:col-span-3 lg:border-r lg:border-b-0 xl:col-span-2"
             >
-              <PenSquare className="h-3.5 w-3.5" />
-              Compose mail
-            </Button>
+              <Button
+                type="button"
+                onClick={openNewCompose}
+                className="w-full justify-center gap-2 text-xs"
+              >
+                <PenSquare className="h-3.5 w-3.5" />
+                Compose mail
+              </Button>
 
-            <nav aria-label="Mail folders" className="mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-1">
-              {folderItems.map((item) => {
-                const Icon = item.icon;
-                const active = folder === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => switchFolder(item.id)}
-                    aria-current={active ? 'page' : undefined}
-                    className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[var(--bx-accent-soft)] font-semibold text-[var(--bx-accent-soft-text)]'
-                        : 'font-medium text-slate-600 hover:bg-white hover:text-slate-900'
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Icon
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          active ? 'text-[var(--bx-accent)]' : 'text-slate-400'
-                        }`}
-                      />
-                      <span className="truncate">{item.label}</span>
+              <nav aria-label="Mail folders" className="mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-1">
+                {folderItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = folder === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => switchFolder(item.id)}
+                      aria-current={active ? 'page' : undefined}
+                      className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[var(--bx-accent-soft)] font-semibold text-[var(--bx-accent-soft-text)]'
+                          : 'font-medium text-slate-600 hover:bg-white hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Icon
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            active ? 'text-[var(--bx-accent)]' : 'text-slate-400'
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {typeof item.badge === 'number' ? (
+                        <span
+                          className={`inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold tabular-nums ${
+                            active
+                              ? 'bg-[var(--bx-accent)] text-white'
+                              : 'bg-white text-slate-800 border border-slate-200'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      ) : typeof item.mutedCount === 'number' ? (
+                        <span className="text-[11px] text-slate-400 tabular-nums">
+                          {item.mutedCount}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <div className="mt-5 rounded-xl border border-slate-200 bg-white p-3">
+                <p className="text-[11px] font-medium text-slate-500">Mailbox summary</p>
+                <div className="mt-2 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600">Unread inbox</span>
+                    <span className="font-semibold text-slate-900 tabular-nums">
+                      {counts.inboxUnread}
                     </span>
-                    {typeof item.badge === 'number' ? (
-                      <span
-                        className={`inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold tabular-nums ${
-                          active
-                            ? 'bg-[var(--bx-accent)] text-white'
-                            : 'bg-white text-slate-800 border border-slate-200'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    ) : typeof item.mutedCount === 'number' ? (
-                      <span className="text-[11px] text-slate-400 tabular-nums">
-                        {item.mutedCount}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </nav>
-
-            <div className="mt-5 hidden rounded-xl border border-slate-200 bg-white p-3 lg:block">
-              <p className="text-[11px] font-medium text-slate-500">Mailbox summary</p>
-              <div className="mt-2 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-600">Unread inbox</span>
-                  <span className="font-semibold text-slate-900 tabular-nums">
-                    {counts.inboxUnread}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-600">Starred threads</span>
-                  <span className="font-semibold text-slate-900 tabular-nums">
-                    {counts.starredTotal}
-                  </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600">Starred threads</span>
+                    <span className="font-semibold text-slate-900 tabular-nums">
+                      {counts.starredTotal}
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
-          </aside>
+            </aside>
+          )}
 
           {/* Message List Column */}
           <section
             aria-label="Mailbox messages"
-            className="flex flex-col border-b border-slate-200 lg:col-span-4 lg:border-r lg:border-b-0 xl:col-span-4"
+            className={`flex flex-col border-b border-slate-200 lg:border-r lg:border-b-0 ${
+              folderMenuOpen ? 'lg:col-span-4 xl:col-span-4' : 'lg:col-span-5 xl:col-span-5'
+            }`}
           >
             <div className="space-y-2.5 border-b border-slate-200 bg-white p-3.5">
               <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant={folderMenuOpen ? 'secondary' : 'outline'}
+                  size="icon-sm"
+                  onClick={() => setFolderMenuOpen((prev) => !prev)}
+                  aria-label={folderMenuOpen ? 'Hide mailbox menu' : 'Show mailbox menu'}
+                  aria-expanded={folderMenuOpen}
+                  aria-controls="mailbox-folder-menu"
+                  title={folderMenuOpen ? 'Hide folders menu' : 'Show folders menu'}
+                  className="shrink-0"
+                >
+                  <Menu className="h-4 w-4" />
+                </Button>
                 <Checkbox
                   checked={allSelected}
                   indeterminate={someSelected}
@@ -986,7 +1006,9 @@ export function MailboxClientPanel({
           {/* Reading Pane */}
           <section
             aria-label="Email reading pane"
-            className="flex min-h-[460px] flex-col bg-white p-5 lg:col-span-5 xl:col-span-6"
+            className={`flex min-h-[460px] flex-col bg-white p-5 ${
+              folderMenuOpen ? 'lg:col-span-5 xl:col-span-6' : 'lg:col-span-7 xl:col-span-7'
+            }`}
           >
             {!selectedMessage ? (
               <div className="flex flex-1 flex-col items-center justify-center text-center">
