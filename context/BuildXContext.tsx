@@ -15,20 +15,20 @@ import { INITIAL_BUILDX_STATE } from '@/lib/seedData';
 import type {
   AccountStatus,
   BuildXState,
-  CampusEvent,
-  CampusEventStatus,
   Department,
   EmailAttachmentMeta,
   EmailTemplate,
   EmailTemplateCategory,
-  EventFacilitator,
   MailMessage,
   MailRecipientRef,
   PlatformSettings,
   Principal,
   ProjectStatus,
+  ProjectSubmission,
   RoleId,
   Student,
+  TicketRecord,
+  UserAccount,
 } from '@/types/buildx';
 
 export type PagePaletteKey =
@@ -37,10 +37,12 @@ export type PagePaletteKey =
   | 'departments'
   | 'principals'
   | 'projects'
-  | 'events'
   | 'reports'
   | 'logs'
   | 'email'
+  | 'tickets'
+  | 'organizations'
+  | 'events'
   | 'settings';
 
 export function getPageKeyFromRoute(route: string): PagePaletteKey {
@@ -48,10 +50,14 @@ export function getPageKeyFromRoute(route: string): PagePaletteKey {
   if (route === '/departments') return 'departments';
   if (route === '/principals') return 'principals';
   if (route === '/projects' || route.startsWith('/projects/')) return 'projects';
-  if (route === '/events' || route.startsWith('/events/')) return 'events';
   if (route === '/reports') return 'reports';
   if (route === '/logs') return 'logs';
   if (route === '/email') return 'email';
+  if (route === '/tickets' || route.startsWith('/tickets/')) return 'tickets';
+  if (route === '/organizations' || route.startsWith('/organizations/')) {
+    return 'organizations';
+  }
+  if (route === '/events' || route.startsWith('/events/')) return 'events';
   if (route === '/settings') return 'settings';
   return 'dashboard';
 }
@@ -74,14 +80,9 @@ interface ApiStateResponse {
   message?: string | MailMessage;
   draft?: MailMessage;
   template?: EmailTemplate;
-  event?: CampusEvent;
-  banner?: {
-    id: string;
-    fileName: string;
-    mimeType: string;
-    sizeBytes: number;
-    url: string;
-  };
+  user?: UserAccount;
+  project?: ProjectSubmission;
+  linkedTicket?: TicketRecord;
 }
 
 interface BuildXContextValue {
@@ -119,55 +120,23 @@ interface BuildXContextValue {
   // Project operations
   updateProjectStatus: (id: string, status: ProjectStatus, note?: string) => Promise<boolean>;
   addProjectComment: (projectId: string, text: string) => Promise<boolean>;
-  // Event operations
-  createEvent: (input: {
+  createProjectSubmission: (input: {
     title: string;
     category: string;
-    description: string;
     departmentCode: string;
-    hostingClub: string;
-    collaboratingClubs: string[];
-    facilitators: EventFacilitator[];
-    venue: string;
-    capacity: number;
-    startAt: string;
-    endAt: string;
-    status: CampusEventStatus;
-    bannerImageId?: string;
-    bannerImageUrl?: string;
-    bannerFileName?: string;
-  }) => Promise<{ ok: boolean; event?: CampusEvent; errors?: Record<string, string> }>;
-  updateEvent: (
-    id: string,
-    patch: {
-      title?: string;
-      category?: string;
-      description?: string;
-      departmentCode?: string;
-      hostingClub?: string;
-      collaboratingClubs?: string[];
-      facilitators?: EventFacilitator[];
-      venue?: string;
-      capacity?: number;
-      startAt?: string;
-      endAt?: string;
-      status?: CampusEventStatus;
-      bannerImageId?: string;
-      bannerImageUrl?: string;
-      bannerFileName?: string;
-      clearBanner?: boolean;
+    supervisor?: string;
+    abstract: string;
+    documentName?: string;
+    documentSummary?: string;
+  }) => Promise<{ ok: boolean; project?: ProjectSubmission; linkedTicket?: TicketRecord }>;
+  submitProjectRevision: (
+    projectId: string,
+    input: {
+      documentName: string;
+      documentSummary: string;
+      revisionNote: string;
     },
-    successMessage?: string,
-  ) => Promise<{ ok: boolean; event?: CampusEvent; errors?: Record<string, string> }>;
-  deleteEvent: (id: string) => Promise<boolean>;
-  uploadEventBanner: (
-    file: File,
-    eventId?: string,
-  ) => Promise<{
-    ok: boolean;
-    banner?: { id: string; fileName: string; mimeType: string; sizeBytes: number; url: string };
-    error?: string;
-  }>;
+  ) => Promise<{ ok: boolean; linkedTicket?: TicketRecord }>;
   // Settings & Email
   updateSettings: <K extends keyof PlatformSettings>(
     section: K,
@@ -239,7 +208,10 @@ interface BuildXContextValue {
   resetWorkspaceData: () => Promise<void>;
   isSignedOut: boolean;
   signOut: () => Promise<void>;
-  resumeSession: (password?: string) => Promise<{ ok: boolean; error?: string }>;
+  resumeSession: (
+    password?: string,
+    identifier?: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
   changePassword: (newPassword: string, confirmPassword: string) => Promise<boolean>;
 }
 
@@ -301,15 +273,23 @@ export function BuildXProvider({
       '/departments': `Departments & HODs · ${state.settings.general.platformName} Admin`,
       '/principals': `Principal Accounts · ${state.settings.general.platformName} Admin`,
       '/projects': `Project Approvals · ${state.settings.general.platformName} Admin`,
-      '/events': `Event Management · ${state.settings.general.platformName} Admin`,
       '/reports': `Reports & Analytics · ${state.settings.general.platformName} Admin`,
       '/logs': `Audit Logs · ${state.settings.general.platformName} Admin`,
       '/email': `Email Management · ${state.settings.general.platformName} Admin`,
+      '/tickets': `Ticket Management · ${state.settings.general.platformName} Admin`,
+      '/organizations': `Organizations · ${state.settings.general.platformName} Admin`,
+      '/events': `Event Management · ${state.settings.general.platformName} Admin`,
       '/settings': `Platform Settings · ${state.settings.general.platformName} Admin`,
     };
     document.title = route.startsWith('/projects/')
       ? `Project Review · ${state.settings.general.platformName} Admin`
-      : routeTitles[route] ?? `${state.settings.general.platformName} Admin Console`;
+      : route.startsWith('/tickets/')
+        ? `Ticket Detail · ${state.settings.general.platformName} Admin`
+        : route.startsWith('/organizations/')
+          ? `Organization · ${state.settings.general.platformName} Admin`
+          : route.startsWith('/events/')
+            ? `Event Management · ${state.settings.general.platformName} Admin`
+            : routeTitles[route] ?? `${state.settings.general.platformName} Admin Console`;
   }, [route, state.settings.general.platformName]);
 
   useEffect(() => {
@@ -573,102 +553,58 @@ export function BuildXProvider({
     [mutateApi, showToast],
   );
 
-  const createEvent: BuildXContextValue['createEvent'] = useCallback(
-    async (input) => {
-      try {
-        const res = await fetch('/api/events', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(input),
-        });
-        const data = (await res.json()) as ApiStateResponse;
-        if (!res.ok) {
-          if (res.status === 401) setIsSignedOut(true);
-          const firstFieldErr = data.errors ? Object.values(data.errors)[0] : undefined;
-          showToast(data.error ?? firstFieldErr ?? 'Unable to create event.', 'error');
-          return { ok: false, errors: data.errors };
-        }
-        if (data.state) setState(data.state);
-        showToast(
-          input.status === 'Draft'
-            ? `Draft "${input.title.trim()}" saved.`
-            : `Event "${input.title.trim()}" published.`,
-        );
-        return { ok: true, event: data.event };
-      } catch {
-        showToast('Network error saving event.', 'error');
-        return { ok: false };
-      }
-    },
-    [showToast],
-  );
-
-  const updateEvent: BuildXContextValue['updateEvent'] = useCallback(
-    async (id, patch, successMessage) => {
-      try {
-        const res = await fetch(`/api/events/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(patch),
-        });
-        const data = (await res.json()) as ApiStateResponse;
-        if (!res.ok) {
-          if (res.status === 401) setIsSignedOut(true);
-          const firstFieldErr = data.errors ? Object.values(data.errors)[0] : undefined;
-          showToast(data.error ?? firstFieldErr ?? 'Unable to update event.', 'error');
-          return { ok: false, errors: data.errors };
-        }
-        if (data.state) setState(data.state);
-        showToast(successMessage ?? 'Event updated.');
-        return { ok: true, event: data.event };
-      } catch {
-        showToast('Network error updating event.', 'error');
-        return { ok: false };
-      }
-    },
-    [showToast],
-  );
-
-  const deleteEvent = useCallback(
-    async (id: string) => {
-      const data = await mutateApi(`/api/events/${encodeURIComponent(id)}`, 'DELETE');
-      if (!data) return false;
-      showToast('Event removed from schedule.', 'info');
-      return true;
+  const createProjectSubmission = useCallback(
+    async (input: {
+      title: string;
+      category: string;
+      departmentCode: string;
+      supervisor?: string;
+      abstract: string;
+      documentName?: string;
+      documentSummary?: string;
+    }) => {
+      const data = await mutateApi('/api/projects', 'POST', input);
+      if (!data) return { ok: false };
+      showToast(
+        data.linkedTicket
+          ? `Project submitted and linked ticket ${data.linkedTicket.ticketNumber} created.`
+          : 'Project submitted.',
+      );
+      return {
+        ok: true,
+        project: data.project,
+        linkedTicket: data.linkedTicket,
+      };
     },
     [mutateApi, showToast],
   );
 
-  const uploadEventBanner: BuildXContextValue['uploadEventBanner'] = useCallback(
-    async (file, eventId) => {
-      try {
-        const formData = new FormData();
-        formData.append('file', file);
-        if (eventId) formData.append('eventId', eventId);
-        const res = await fetch('/api/events/banner', {
-          method: 'POST',
-          body: formData,
-        });
-        const data = (await res.json()) as ApiStateResponse;
-        if (!res.ok) {
-          if (res.status === 401) setIsSignedOut(true);
-          const errMsg = data.error ?? 'Unable to upload banner image.';
-          showToast(errMsg, 'error');
-          return { ok: false, error: errMsg };
-        }
-        if (data.state) setState(data.state);
-        if (eventId) {
-          showToast('Event banner uploaded and applied.');
-        } else {
-          showToast('Banner image uploaded.');
-        }
-        return { ok: true, banner: data.banner };
-      } catch {
-        showToast('Network error uploading banner image.', 'error');
-        return { ok: false, error: 'Network error uploading banner image.' };
-      }
+  const submitProjectRevision = useCallback(
+    async (
+      projectId: string,
+      input: {
+        documentName: string;
+        documentSummary: string;
+        revisionNote: string;
+      },
+    ) => {
+      const data = await mutateApi(
+        `/api/projects/${encodeURIComponent(projectId)}/revise`,
+        'POST',
+        input,
+      );
+      if (!data) return { ok: false };
+      showToast(
+        data.linkedTicket
+          ? `Revision uploaded and linked ticket ${data.linkedTicket.ticketNumber} updated.`
+          : 'Revision uploaded.',
+      );
+      return {
+        ok: true,
+        linkedTicket: data.linkedTicket,
+      };
     },
-    [showToast],
+    [mutateApi, showToast],
   );
 
   const updateSettings = useCallback(
@@ -933,12 +869,15 @@ export function BuildXProvider({
   }, [mutateApi, showToast]);
 
   const resumeSession = useCallback(
-    async (password?: string): Promise<{ ok: boolean; error?: string }> => {
+    async (
+      password?: string,
+      identifier?: string,
+    ): Promise<{ ok: boolean; error?: string }> => {
       try {
         const res = await fetch('/api/auth/signin', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password }),
+          body: JSON.stringify({ password, identifier }),
         });
         const data = (await res.json()) as ApiStateResponse;
         if (!res.ok) {
@@ -950,7 +889,8 @@ export function BuildXProvider({
           setState(data.state);
         }
         setIsSignedOut(false);
-        showToast('Welcome back, Surya.');
+        const signedInName = data.user?.name ?? data.state?.currentUser?.name ?? 'User';
+        showToast(`Signed in as ${signedInName}.`);
         return { ok: true };
       } catch {
         const err = 'Unable to sign in right now.';
@@ -1006,10 +946,8 @@ export function BuildXProvider({
       deletePrincipal,
       updateProjectStatus,
       addProjectComment,
-      createEvent,
-      updateEvent,
-      deleteEvent,
-      uploadEventBanner,
+      createProjectSubmission,
+      submitProjectRevision,
       updateSettings,
       sendBulkEmail,
       createEmailTemplate,
@@ -1055,10 +993,8 @@ export function BuildXProvider({
       deletePrincipal,
       updateProjectStatus,
       addProjectComment,
-      createEvent,
-      updateEvent,
-      deleteEvent,
-      uploadEventBanner,
+      createProjectSubmission,
+      submitProjectRevision,
       updateSettings,
       sendBulkEmail,
       createEmailTemplate,

@@ -1,7 +1,17 @@
 'use client';
 
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
-import { Download, FileSpreadsheet, FileText } from 'lucide-react';
+import {
+  BarChart3,
+  Building2,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  FolderKanban,
+  Users,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -33,19 +43,34 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBuildX } from '@/context/BuildXContext';
-import { computeDashboardMetrics } from '@/lib/analytics';
+import {
+  computeDashboardMetrics,
+  computeDepartmentPerformance,
+  computeProjectSubmissionsLast6Months,
+} from '@/lib/analytics';
 import {
   ApprovalBarChart,
+  ProjectApprovalDonutChart,
+  ProjectSubmissionsLineChart,
   RegistrationsAreaChart,
 } from '@/components/charts/DashboardCharts';
+import {
+  PageHeroBanner,
+  StatusTag,
+  SummaryStatCard,
+} from '@/components/common/UiPrimitives';
 
 const emptySubscribe = () => () => {};
 const getClientDateSnapshot = () => new Date().toLocaleDateString();
 const getServerDateSnapshot = () => '';
 
+type ReportsTab = 'overview' | 'projects' | 'students' | 'departments';
+
 export function ReportsPage() {
   const { state, showToast } = useBuildX();
+  const [activeTab, setActiveTab] = useState<ReportsTab>('overview');
   const [dateRange, setDateRange] = useState<'30d' | '6m' | '1y'>('6m');
   const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
 
@@ -56,6 +81,14 @@ export function ReportsPage() {
   );
 
   const metrics = computeDashboardMetrics(state);
+  const submissionTrends = useMemo(
+    () => computeProjectSubmissionsLast6Months(state.projects),
+    [state.projects],
+  );
+  const deptPerformance = useMemo(
+    () => computeDepartmentPerformance(state.departments, state.projects),
+    [state.departments, state.projects],
+  );
 
   const rangeMetrics = useMemo(() => {
     if (dateRange === '30d') return state.monthlyMetrics.slice(-2);
@@ -66,10 +99,7 @@ export function ReportsPage() {
     return state.departments.map((d) => {
       const inCycle = state.projects.filter((p) => p.departmentCode === d.code);
       const approved = inCycle.filter((p) => p.status === 'Approved').length;
-      const pct = inCycle.length > 0
-        ? Math.round((approved / inCycle.length) * 100)
-        : null;
-
+      const pct = inCycle.length > 0 ? Math.round((approved / inCycle.length) * 100) : null;
       return {
         ...d,
         inCycleCount: inCycle.length,
@@ -93,33 +123,19 @@ export function ReportsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Report Header — Emerald Forest Palette */}
-      <Card className="bx-page-banner overflow-hidden border shadow-none">
-        <CardContent className="flex flex-col gap-4 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <p className="text-xs font-medium text-[var(--bx-accent-soft-text)]">
-              Insights &amp; performance
-            </p>
-
-            <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-900 text-balance">
-              Reports &amp; Analytics
-            </h1>
-
-            <p className="mt-1 text-sm text-slate-600">
-              Institutional insights, department outcomes, and downloadable CSV and PDF reports.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
+    <div className="space-y-5">
+      <PageHeroBanner
+        title="Reports & Analytics"
+        description="Analyze platform activity, project outcomes, student enrollment, and department verification performance."
+        illustrationSrc="/assets/icon_layers_stack.png"
+        illustrationAlt="Analytics Overview"
+        actions={
+          <>
             <Select
               value={dateRange}
               onValueChange={(v) => v && setDateRange(v as '30d' | '6m' | '1y')}
             >
-              <SelectTrigger
-                aria-label="Report date range"
-                className="h-9 w-40 border-[var(--bx-accent-border)] bg-white text-xs"
-              >
+              <SelectTrigger aria-label="Report date range" className="h-9 w-36 rounded-xl bg-white text-xs">
                 <SelectValue>
                   {dateRange === '30d'
                     ? 'Last 30 days'
@@ -128,7 +144,6 @@ export function ReportsPage() {
                       : 'Academic year'}
                 </SelectValue>
               </SelectTrigger>
-
               <SelectContent>
                 <SelectItem value="30d">Last 30 days</SelectItem>
                 <SelectItem value="6m">Last 6 months</SelectItem>
@@ -140,257 +155,296 @@ export function ReportsPage() {
               type="button"
               variant="outline"
               onClick={() => setPdfPreviewOpen(true)}
-              className="bx-accent-outline-btn gap-1.5 text-xs"
+              className="gap-1.5 bg-white text-xs"
             >
               <FileText className="h-3.5 w-3.5" />
-              PDF
+              PDF Summary
             </Button>
 
             <Button
               type="button"
               onClick={() =>
                 triggerServerExport(
-                  'departments',
-                  'Downloaded department performance report.',
+                  activeTab === 'students'
+                    ? 'registrations'
+                    : activeTab === 'projects'
+                      ? 'approvals'
+                      : 'departments',
+                  'Downloaded Build-X analytics CSV report.',
                 )
               }
-              className="bx-accent-btn gap-1.5 text-xs"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              Export Excel
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Summary Cards */}
-      <section
-        aria-label="Summary"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
-      >
-        <Card className="border-slate-200 shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-slate-500">Enrolled students</p>
-              <span className="bx-accent-icon rounded-lg border p-2">
-                <FileText className="h-4 w-4" />
-              </span>
-            </div>
-            <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
-              {metrics.totalStudentsDisplay.toLocaleString('en-US')}
-            </p>
-            <p className="mt-2 text-xs text-slate-500">
-              Across {metrics.activeDepartments} active departments
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-200 shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-slate-500">Projects submitted</p>
-              <span className="bx-accent-icon rounded-lg border p-2">
-                <FileSpreadsheet className="h-4 w-4" />
-              </span>
-            </div>
-            <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
-              {metrics.totalProjectsDisplay}
-            </p>
-            <p className="mt-2 text-xs text-slate-500 tabular-nums">
-              {state.projects.length} in current review cycle
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-200 shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-slate-500">Approval rate</p>
-              <span className="bx-accent-icon rounded-lg border p-2">
-                <Download className="h-4 w-4" />
-              </span>
-            </div>
-            <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
-              {metrics.approvalRatePercent}%
-            </p>
-            <p className="mt-2 text-xs text-slate-500 tabular-nums">
-              {metrics.pipeline.Approved} approved of decided projects
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-200 shadow-none transition-colors hover:border-[var(--bx-accent-border)]">
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-slate-500">Pending queue</p>
-              <span className="bx-accent-icon rounded-lg border p-2">
-                <FileText className="h-4 w-4" />
-              </span>
-            </div>
-            <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
-              {metrics.pendingApprovals}
-            </p>
-            <p className="mt-2 text-xs text-slate-500 tabular-nums">
-              {metrics.pipeline['Under Review']} currently under review
-            </p>
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* Charts */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card className="overflow-hidden border-slate-200 shadow-none">
-          <CardHeader className="flex flex-row items-start justify-between gap-3 border-b border-slate-200 bg-[var(--bx-surface-tint)] pb-3">
-            <div>
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Student registration report
-              </CardTitle>
-              <CardDescription className="text-xs">
-                New student accounts per month
-              </CardDescription>
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label="Download registration data"
-              onClick={() =>
-                triggerServerExport(
-                  'registrations',
-                  'Downloaded student registration report.',
-                )
-              }
-              className="bx-accent-outline-btn gap-1.5 text-xs"
+              className="gap-1.5 text-xs font-semibold"
             >
               <Download className="h-3.5 w-3.5" />
-              CSV
+              Export Report
             </Button>
-          </CardHeader>
+          </>
+        }
+      />
 
-          <CardContent className="pt-5">
-            <RegistrationsAreaChart data={rangeMetrics} />
-          </CardContent>
-        </Card>
+      <Card className="overflow-hidden py-0">
+        <div className="px-5 pt-2">
+          <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as ReportsTab)}>
+            <TabsList>
+              <TabsTrigger value="overview">
+                <BarChart3 className="h-3.5 w-3.5" />
+                Overview
+              </TabsTrigger>
+              <TabsTrigger value="projects">
+                <FolderKanban className="h-3.5 w-3.5" />
+                Projects
+              </TabsTrigger>
+              <TabsTrigger value="students">
+                <Users className="h-3.5 w-3.5" />
+                Students
+              </TabsTrigger>
+              <TabsTrigger value="departments">
+                <Building2 className="h-3.5 w-3.5" />
+                Departments
+              </TabsTrigger>
+            </TabsList>
 
-        <Card className="overflow-hidden border-slate-200 shadow-none">
-          <CardHeader className="flex flex-row items-start justify-between gap-3 border-b border-slate-200 bg-[var(--bx-surface-tint)] pb-3">
-            <div>
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Project approval report
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Approved, pending, and rejected per month
-              </CardDescription>
-            </div>
+            <TabsContent value="overview" className="space-y-5 p-5">
+              <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
+                <SummaryStatCard
+                  label="Total Students"
+                  value={metrics.totalStudentsDisplay.toLocaleString('en-US')}
+                  sublabel={`Across ${metrics.activeDepartments} active depts`}
+                  icon={Users}
+                  tone="blue"
+                />
+                <SummaryStatCard
+                  label="Total Projects"
+                  value={metrics.totalProjectsDisplay}
+                  sublabel={`${state.projects.length} in current cycle`}
+                  icon={FolderKanban}
+                  tone="indigo"
+                />
+                <SummaryStatCard
+                  label="Verified Projects"
+                  value={metrics.pipeline.Approved}
+                  sublabel={`${metrics.approvalRatePercent}% approval rate`}
+                  icon={CheckCircle2}
+                  tone="emerald"
+                />
+                <SummaryStatCard
+                  label="Pending Approvals"
+                  value={metrics.pendingApprovals}
+                  sublabel={`${metrics.pipeline['Under Review']} under review`}
+                  icon={Clock}
+                  tone="amber"
+                />
+              </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label="Download approval data"
-              onClick={() =>
-                triggerServerExport(
-                  'approvals',
-                  'Downloaded project approval report.',
-                )
-              }
-              className="bx-accent-outline-btn gap-1.5 text-xs"
-            >
-              <Download className="h-3.5 w-3.5" />
-              CSV
-            </Button>
-          </CardHeader>
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <Card className="lg:col-span-7">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-sm font-bold text-slate-900">
+                      Project Trends (Last 6 Months)
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Submitted projects grouped chronologically by month
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <ProjectSubmissionsLineChart data={submissionTrends} />
+                  </CardContent>
+                </Card>
 
-          <CardContent className="pt-5">
-            <ApprovalBarChart data={rangeMetrics} />
-          </CardContent>
-        </Card>
-      </div>
+                <Card className="lg:col-span-5">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-sm font-bold text-slate-900">
+                      Project Status Distribution
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Current review cycle breakdown
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <ProjectApprovalDonutChart pipeline={metrics.pipeline} />
+                  </CardContent>
+                </Card>
+              </div>
+            </TabsContent>
 
-      {/* Department Report Strip */}
-      <Card className="overflow-hidden border-[var(--bx-accent-border)] shadow-none">
-        <CardContent className="flex flex-col gap-3 bg-[var(--bx-surface-tint)] p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">
-              Department-wise report
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Students and projects by active department
-            </p>
-          </div>
+            <TabsContent value="projects" className="space-y-5 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-sm font-bold text-slate-900">
+                    Project Approval Outcomes
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Monthly verified, pending, and rejected submissions
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    triggerServerExport('approvals', 'Downloaded project approval report.')
+                  }
+                  className="gap-1.5 text-xs"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  Export Project Approvals CSV
+                </Button>
+              </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() =>
-              triggerServerExport(
-                'departments',
-                'Downloaded department performance report.',
-              )
-            }
-            className="bx-accent-outline-btn gap-1.5 self-start text-xs"
-          >
-            <Download className="h-3.5 w-3.5" />
-            CSV
-          </Button>
-        </CardContent>
-      </Card>
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <Card className="lg:col-span-7">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-sm font-bold text-slate-900">
+                      Monthly Approval Breakdown
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <ApprovalBarChart data={rangeMetrics} />
+                  </CardContent>
+                </Card>
 
-      {/* Department Summary Table */}
-      <Card className="overflow-hidden border-slate-200 py-0 shadow-none">
-        <div className="border-b border-slate-200 bg-[var(--bx-surface-tint)] px-5 py-4">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Department summary
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Project outcomes from the current review cycle
-          </p>
+                <Card className="lg:col-span-5">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="font-display text-sm font-bold text-slate-900">
+                      Pipeline Health
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2.5 text-xs">
+                    {(Object.entries(metrics.pipeline) as [string, number][]).map(([status, cnt]) => (
+                      <div
+                        key={status}
+                        className="flex items-center justify-between rounded-xl border border-slate-100 bg-[#f8faff] px-3.5 py-2.5"
+                      >
+                        <StatusTag status={status} />
+                        <span className="font-display text-sm font-bold text-slate-900 tabular-nums">
+                          {cnt}
+                        </span>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="students" className="space-y-5 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-sm font-bold text-slate-900">
+                    Student Registrations &amp; Enrollment Growth
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    New accounts onboarded over the selected timeframe
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    triggerServerExport(
+                      'registrations',
+                      'Downloaded student registration report.',
+                    )
+                  }
+                  className="gap-1.5 text-xs"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export Registrations CSV
+                </Button>
+              </div>
+
+              <Card>
+                <CardContent className="pt-5">
+                  <RegistrationsAreaChart data={rangeMetrics} />
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            <TabsContent value="departments" className="space-y-4 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-sm font-bold text-slate-900">
+                    Department Performance &amp; Verification Rates
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Enrollment, project count, and verification completion across departments
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    triggerServerExport(
+                      'departments',
+                      'Downloaded department performance report.',
+                    )
+                  }
+                  className="gap-1.5 text-xs"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export Departments CSV
+                </Button>
+              </div>
+
+              <div className="overflow-hidden rounded-xl border border-slate-200/80">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="px-4">Department</TableHead>
+                      <TableHead className="px-4">HOD</TableHead>
+                      <TableHead className="px-4 text-right">Students</TableHead>
+                      <TableHead className="px-4 text-right">Projects</TableHead>
+                      <TableHead className="px-4 text-right">Approved</TableHead>
+                      <TableHead className="px-4">Verified Rate</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {deptSummaryRows.map((row) => {
+                      const perf = deptPerformance.find((p) => p.id === row.id);
+                      const rate = perf?.verifiedRate ?? 0;
+                      return (
+                        <TableRow key={row.id}>
+                          <TableCell className="px-4 py-3 font-semibold text-slate-900">
+                            {row.code} · {row.name}
+                          </TableCell>
+                          <TableCell className="px-4 py-3 text-slate-600">
+                            {row.hodName ?? 'Unassigned'}
+                          </TableCell>
+                          <TableCell className="px-4 py-3 text-right font-mono text-slate-900 tabular-nums">
+                            {row.studentCount}
+                          </TableCell>
+                          <TableCell className="px-4 py-3 text-right font-mono text-slate-900 tabular-nums">
+                            {row.projectCount}
+                          </TableCell>
+                          <TableCell className="px-4 py-3 text-right font-mono font-semibold text-[#1d4ed8] tabular-nums">
+                            {row.approvedLabel}
+                          </TableCell>
+                          <TableCell className="px-4 py-3">
+                            <div className="flex items-center gap-2.5">
+                              <div className="h-2 w-24 overflow-hidden rounded-full bg-blue-100/80">
+                                <div
+                                  className="h-full rounded-full bg-emerald-500"
+                                  style={{ width: `${rate}%` }}
+                                />
+                              </div>
+                              <span className="font-semibold text-slate-700 tabular-nums">
+                                {rate}%
+                              </span>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            </TabsContent>
+          </Tabs>
         </div>
-
-        <Table className="text-xs">
-          <TableHeader>
-            <TableRow className="bg-slate-50/80 text-xs font-semibold text-slate-600 hover:bg-slate-50/80">
-              <TableHead className="px-4">Department</TableHead>
-              <TableHead className="px-4">HOD</TableHead>
-              <TableHead className="px-4 text-right">Students</TableHead>
-              <TableHead className="px-4 text-right">Projects</TableHead>
-              <TableHead className="px-4 text-right">In cycle</TableHead>
-              <TableHead className="px-4 text-right">Approved</TableHead>
-            </TableRow>
-          </TableHeader>
-
-          <TableBody>
-            {deptSummaryRows.map((row) => (
-              <TableRow
-                key={row.id}
-                className="transition-colors hover:bg-[var(--bx-surface-tint)]"
-              >
-                <TableCell className="px-4 py-3 font-semibold text-slate-900">
-                  {row.name}
-                </TableCell>
-                <TableCell className="px-4 py-3 text-slate-600">
-                  {row.hodName ?? 'Unassigned'}
-                </TableCell>
-                <TableCell className="px-4 py-3 text-right font-mono text-slate-900 tabular-nums">
-                  {row.studentCount}
-                </TableCell>
-                <TableCell className="px-4 py-3 text-right font-mono text-slate-900 tabular-nums">
-                  {row.projectCount}
-                </TableCell>
-                <TableCell className="px-4 py-3 text-right font-mono text-slate-700 tabular-nums">
-                  {row.inCycleCount}
-                </TableCell>
-                <TableCell className="px-4 py-3 text-right font-mono font-semibold text-[var(--bx-accent-soft-text)] tabular-nums">
-                  {row.approvedLabel}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
       </Card>
 
-      {/* PDF Preview */}
+      {/* PDF Summary Modal */}
       <Dialog open={pdfPreviewOpen} onOpenChange={setPdfPreviewOpen}>
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
@@ -405,35 +459,31 @@ export function ReportsPage() {
 
           <div className="space-y-4 text-xs">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-lg border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] p-3">
+              <div className="rounded-xl border border-blue-200/70 bg-[#eef5ff] p-3">
                 <p className="text-slate-500">Enrolled</p>
                 <p className="mt-1 font-display text-lg font-bold text-slate-900 tabular-nums">
                   {metrics.totalStudentsDisplay.toLocaleString('en-US')}
                 </p>
               </div>
-
-              <div className="rounded-lg border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] p-3">
+              <div className="rounded-xl border border-blue-200/70 bg-[#eef5ff] p-3">
                 <p className="text-slate-500">Projects</p>
                 <p className="mt-1 font-display text-lg font-bold text-slate-900 tabular-nums">
                   {metrics.totalProjectsDisplay}
                 </p>
               </div>
-
-              <div className="rounded-lg border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] p-3">
+              <div className="rounded-xl border border-blue-200/70 bg-[#eef5ff] p-3">
                 <p className="text-slate-500">Approval rate</p>
                 <p className="mt-1 font-display text-lg font-bold text-slate-900 tabular-nums">
                   {metrics.approvalRatePercent}%
                 </p>
               </div>
-
-              <div className="rounded-lg border border-[var(--bx-accent-border)] bg-[var(--bx-surface-tint)] p-3">
+              <div className="rounded-xl border border-blue-200/70 bg-[#eef5ff] p-3">
                 <p className="text-slate-500">Pending</p>
                 <p className="mt-1 font-display text-lg font-bold text-slate-900 tabular-nums">
                   {metrics.pendingApprovals}
                 </p>
               </div>
             </div>
-
             <p className="text-slate-600">
               This institutional report summarizes enrollment, departmental project output, and
               current-cycle approval outcomes across {state.departments.length} departments.
@@ -441,21 +491,15 @@ export function ReportsPage() {
           </div>
 
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setPdfPreviewOpen(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => setPdfPreviewOpen(false)}>
               Close
             </Button>
-
             <Button
               type="button"
               onClick={() => {
                 window.print();
                 setPdfPreviewOpen(false);
               }}
-              className="bx-accent-btn"
             >
               Print / Save PDF
             </Button>

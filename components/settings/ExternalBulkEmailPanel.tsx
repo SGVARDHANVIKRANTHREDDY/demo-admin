@@ -44,6 +44,7 @@ import {
   EmailAttachmentList,
   EmailAttachmentsBar,
 } from '@/components/settings/EmailAttachmentsBar';
+import { SpreadsheetPersonalizedMailPanel } from '@/components/settings/SpreadsheetPersonalizedMailPanel';
 import { useBuildX } from '@/context/BuildXContext';
 import {
   type BulkEmailRecipient,
@@ -93,6 +94,7 @@ export function ExternalBulkEmailPanel({
   onDismissTemplate?: () => void;
 }) {
   const { state, sendBulkEmail, showToast } = useBuildX();
+  const [importMode, setImportMode] = useState<'spreadsheet' | 'extractor'>('spreadsheet');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFileSummary[]>([]);
@@ -288,7 +290,50 @@ export function ExternalBulkEmailPanel({
   };
 
   return (
-    <>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
+        <div>
+          <p className="text-xs font-semibold text-slate-900">External Recipient Source Mode</p>
+          <p className="text-[11px] text-slate-500">
+            Use structured Excel/CSV Column Mapping for personalized placeholders, or quick Any-File Email Extraction.
+          </p>
+        </div>
+        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
+          <button
+            type="button"
+            onClick={() => setImportMode('spreadsheet')}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              importMode === 'spreadsheet'
+                ? 'bg-[var(--bx-accent)] text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Excel / CSV Column Mapping &amp; Personalization
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportMode('extractor')}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              importMode === 'extractor'
+                ? 'bg-[var(--bx-accent)] text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Quick Any-File Email Extractor
+          </button>
+        </div>
+      </div>
+
+      {importMode === 'spreadsheet' ? (
+        <SpreadsheetPersonalizedMailPanel
+          senderName={senderName}
+          senderEmail={senderEmail}
+          smtpHost={smtpHost}
+          initialSubject={subject}
+          initialBody={body}
+        />
+      ) : (
+        <>
       <Card id="external-bulk-mail" className="shadow-none">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base font-semibold text-slate-900">
@@ -799,6 +844,8 @@ export function ExternalBulkEmailPanel({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+        </>
+      )}
+    </div>
   );
 }

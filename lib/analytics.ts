@@ -6,10 +6,7 @@ import {
   type AuditLogEntry,
   type AuditLogScope,
   type BuildXState,
-  type CampusEvent,
-  type CampusEventLifecycle,
-  type CampusEventStatus,
-  type EventFacilitator,
+  type Department,
   type MailFolder,
   type MailMessage,
   type MailRecipientRef,
@@ -105,7 +102,8 @@ export function filterStudents(
       q &&
       !s.name.toLowerCase().includes(q) &&
       !s.email.toLowerCase().includes(q) &&
-      !s.studentId.toLowerCase().includes(q)
+      !s.studentId.toLowerCase().includes(q) &&
+      !(s.phone ?? '').toLowerCase().includes(q)
     ) {
       return false;
     }
@@ -227,6 +225,7 @@ export function validateStudentInput(input: {
   email: string;
   studentId: string;
   departmentCode: string;
+  phone: string;
 }): ValidationResult {
   const errors: Record<string, string> = {};
   if (!input.name.trim()) {
@@ -240,6 +239,13 @@ export function validateStudentInput(input: {
   }
   if (!input.departmentCode.trim()) {
     errors.departmentCode = 'Select a department.';
+  }
+  const cleanPhone = (input.phone ?? '').trim();
+  const phoneDigits = cleanPhone.replace(/\D/g, '');
+  if (!cleanPhone) {
+    errors.phone = 'Phone number is required.';
+  } else if (/[a-zA-Z]/.test(cleanPhone) || phoneDigits.length < 7 || phoneDigits.length > 15) {
+    errors.phone = 'Enter a valid phone number (7–15 digits).';
   }
   return { valid: Object.keys(errors).length === 0, errors };
 }
@@ -981,181 +987,6 @@ export function filterAuditLogs(
   });
 }
 
-export interface AuditSelectedEntity {
-  kind: 'person' | 'project';
-  key: string;
-  label: string;
-}
-
-export interface AuditEntitySummary {
-  kind: 'person' | 'project';
-  key: string;
-  label: string;
-  secondaryLabel: string;
-  scope: AuditLogScope;
-  actorRole?: AuditActorRole;
-  projectId?: string;
-  projectCode?: string;
-  departmentCode?: string;
-  lastLog: AuditLogEntry;
-  totalEvents: number;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function containsWholePhrase(text: string | undefined, phrase: string): boolean {
-  if (!text) return false;
-  const trimmed = phrase.trim();
-  if (!trimmed) return false;
-  const pattern = new RegExp(`(^|[^a-z0-9])${escapeRegExp(trimmed)}($|[^a-z0-9])`, 'i');
-  return pattern.test(text);
-}
-
-function isNewerAuditEntry(candidate: AuditLogEntry, current: AuditLogEntry): boolean {
-  const cmp = candidate.timestamp.localeCompare(current.timestamp);
-  if (cmp !== 0) return cmp > 0;
-  return candidate.id.localeCompare(current.id) > 0;
-}
-
-function formatAuditScopeTitle(scope: AuditLogScope): string {
-  if (scope === 'student') return 'Student Logs';
-  if (scope === 'admin') return 'Admin Logs';
-  return 'Principal & HOD Logs';
-}
-
-export function matchesAuditEntity(entry: AuditLogEntry, entity: AuditSelectedEntity): boolean {
-  const key = entity.key.trim().toLowerCase();
-  if (!key) return false;
-  if (entity.kind === 'project') {
-    return (
-      (entry.projectId ?? '').trim().toLowerCase() === key ||
-      (entry.projectCode ?? '').trim().toLowerCase() === key
-    );
-  }
-  return (
-    entry.actor.trim().toLowerCase() === key ||
-    containsWholePhrase(entry.affectedEntity, key) ||
-    containsWholePhrase(entry.summary, key)
-  );
-}
-
-export function filterAuditLogsForEntity(
-  logs: AuditLogEntry[],
-  entity: AuditSelectedEntity,
-  opts: AuditLogFilterOptions,
-  referenceNow: Date = new Date(),
-): AuditLogEntry[] {
-  const structural = filterAuditLogs(logs, { ...opts, query: '' }, referenceNow);
-  return structural.filter((entry) => matchesAuditEntity(entry, entity));
-}
-
-export function groupAuditSearchEntities(
-  logs: AuditLogEntry[],
-  opts: AuditLogFilterOptions,
-  referenceNow: Date = new Date(),
-): AuditEntitySummary[] {
-  const q = opts.query.trim().toLowerCase();
-  if (!q) return [];
-
-  const structuralLogs = filterAuditLogs(logs, { ...opts, query: '' }, referenceNow);
-  const personBuckets = new Map<string, AuditLogEntry[]>();
-  const projectBuckets = new Map<string, AuditLogEntry[]>();
-
-  for (const entry of structuralLogs) {
-    if (entry.actor.toLowerCase().includes(q)) {
-      const key = entry.actor.trim().toLowerCase();
-      const bucket = personBuckets.get(key) ?? [];
-      bucket.push(entry);
-      personBuckets.set(key, bucket);
-    }
-    const matchesProject =
-      (entry.projectCode ?? '').toLowerCase().includes(q) ||
-      (entry.projectTitle ?? '').toLowerCase().includes(q);
-    if (matchesProject && (entry.projectId || entry.projectCode || entry.projectTitle)) {
-      const projKey = (entry.projectId || entry.projectCode || entry.projectTitle || '')
-        .trim()
-        .toLowerCase();
-      if (projKey) {
-        const bucket = projectBuckets.get(projKey) ?? [];
-        bucket.push(entry);
-        projectBuckets.set(projKey, bucket);
-      }
-    }
-  }
-
-  // Fallback for general keyword searches (action, summary, log ID, department, reason)
-  if (personBuckets.size === 0 && projectBuckets.size === 0) {
-    const fullMatches = filterAuditLogs(structuralLogs, opts, referenceNow);
-    for (const entry of fullMatches) {
-      const key = entry.actor.trim().toLowerCase();
-      const bucket = personBuckets.get(key) ?? [];
-      bucket.push(entry);
-      personBuckets.set(key, bucket);
-    }
-  }
-
-  const summaries: AuditEntitySummary[] = [];
-
-  for (const [key, bucket] of personBuckets.entries()) {
-    let lastLog = bucket[0];
-    for (const item of bucket) {
-      if (isNewerAuditEntry(item, lastLog)) {
-        lastLog = item;
-      }
-    }
-    const entityRef: AuditSelectedEntity = { kind: 'person', key, label: lastLog.actor };
-    const totalRelated = structuralLogs.filter((entry) =>
-      matchesAuditEntity(entry, entityRef),
-    ).length;
-
-    summaries.push({
-      kind: 'person',
-      key,
-      label: lastLog.actor,
-      secondaryLabel: `${lastLog.actorRole} · ${formatAuditScopeTitle(lastLog.scope)}`,
-      scope: lastLog.scope,
-      actorRole: lastLog.actorRole,
-      departmentCode: lastLog.departmentCode,
-      lastLog,
-      totalEvents: Math.max(bucket.length, totalRelated),
-    });
-  }
-
-  for (const [key, bucket] of projectBuckets.entries()) {
-    let lastLog = bucket[0];
-    for (const item of bucket) {
-      if (isNewerAuditEntry(item, lastLog)) {
-        lastLog = item;
-      }
-    }
-    const code = lastLog.projectCode ?? '';
-    const title = lastLog.projectTitle ?? '';
-    const label = code && title ? `${code} — ${title}` : title || code || 'Project';
-    summaries.push({
-      kind: 'project',
-      key,
-      label,
-      secondaryLabel: `${lastLog.departmentCode ?? 'Campus'} · Project Audit Trail`,
-      scope: lastLog.scope,
-      projectId: lastLog.projectId,
-      projectCode: lastLog.projectCode,
-      departmentCode: lastLog.departmentCode,
-      lastLog,
-      totalEvents: bucket.length,
-    });
-  }
-
-  return summaries.sort((a, b) => {
-    const cmp = a.lastLog.timestamp.localeCompare(b.lastLog.timestamp);
-    if (cmp !== 0) {
-      return opts.sortOrder === 'oldest' ? cmp : -cmp;
-    }
-    return a.label.localeCompare(b.label);
-  });
-}
-
 export function countAuditLogScopes(logs: AuditLogEntry[]): {
   all: number;
   student: number;
@@ -1593,304 +1424,88 @@ export function validateAttachmentMetadata(input: {
   return { valid: true };
 }
 
-export const EVENT_CATEGORIES = [
-  'Technical Symposium',
-  'Hackathon',
-  'Workshop',
-  'Design & Project Expo',
-  'Seminar & Keynote',
-  'Inter-Club Summit',
-] as const;
-
-export const EVENT_BANNER_MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
-export const ALLOWED_EVENT_BANNER_EXTENSIONS = new Set([
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.webp',
-  '.gif',
-]);
-export const ALLOWED_EVENT_BANNER_MIMES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/gif',
-]);
-
-export function validateEventBannerFile(input: {
-  fileName: string;
-  mimeType: string;
-  sizeBytes: number;
-}): { valid: boolean; error?: string } {
-  const cleanName = sanitizeAttachmentFileName(input.fileName);
-  const ext = getAttachmentExtension(cleanName);
-  if (!ext || !ALLOWED_EVENT_BANNER_EXTENSIONS.has(ext)) {
-    return {
-      valid: false,
-      error: 'Upload a PNG, JPG, WEBP, or GIF image for the event banner.',
-    };
-  }
-  const normalizedMime = input.mimeType.trim().toLowerCase();
-  if (normalizedMime && !ALLOWED_EVENT_BANNER_MIMES.has(normalizedMime)) {
-    return {
-      valid: false,
-      error: 'Unsupported image MIME type. Use PNG, JPG, WEBP, or GIF.',
-    };
-  }
-  if (!Number.isFinite(input.sizeBytes) || input.sizeBytes <= 0) {
-    return { valid: false, error: 'Uploaded image file is empty.' };
-  }
-  if (input.sizeBytes > EVENT_BANNER_MAX_FILE_BYTES) {
-    return {
-      valid: false,
-      error: 'Event banner image must be 5 MB or smaller.',
-    };
-  }
-  return { valid: true };
+export interface MonthlySubmissionPoint {
+  monthKey: string;
+  label: string;
+  count: number;
 }
 
-const EVENT_TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}$/;
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-export function parseEventTimestampMs(timestamp: string): number {
-  const trimmed = timestamp.trim();
-  if (!EVENT_TIMESTAMP_REGEX.test(trimmed)) return Number.NaN;
-  const isoLike = `${trimmed.replace(' ', 'T')}:00`;
-  const parsed = new Date(isoLike);
-  return parsed.getTime();
-}
+export function computeProjectSubmissionsLast6Months(
+  projects: ProjectSubmission[],
+  referenceDate: Date = new Date(),
+): MonthlySubmissionPoint[] {
+  let endYear = referenceDate.getFullYear();
+  let endMonth = referenceDate.getMonth(); // 0-indexed
 
-export function splitEventDateTime(timestamp: string): { date: string; time: string } {
-  const trimmed = timestamp.trim();
-  const [datePart = '', timePart = ''] = trimmed.split(/\s+/);
-  return {
-    date: /^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart : '',
-    time: /^\d{2}:\d{2}/.test(timePart) ? timePart.slice(0, 5) : '',
-  };
-}
-
-export function combineEventDateTime(date: string, time: string): string {
-  const d = date.trim();
-  const t = time.trim();
-  if (!d || !t) return '';
-  return `${d} ${t.slice(0, 5)}`;
-}
-
-export function formatEventScheduleRange(startAt: string, endAt: string): string {
-  const startMs = parseEventTimestampMs(startAt);
-  const endMs = parseEventTimestampMs(endAt);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
-    return `${startAt} → ${endAt}`;
-  }
-  const startDateObj = new Date(startMs);
-  const endDateObj = new Date(endMs);
-  const startDate = splitEventDateTime(startAt).date;
-  const endDate = splitEventDateTime(endAt).date;
-  const startTime = splitEventDateTime(startAt).time;
-  const endTime = splitEventDateTime(endAt).time;
-
-  const startDayLabel = startDateObj.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-  if (startDate === endDate) {
-    return `${startDayLabel} · ${startTime} – ${endTime}`;
-  }
-  const endDayLabel = endDateObj.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-  return `${startDayLabel} ${startTime} → ${endDayLabel} ${endTime}`;
-}
-
-export function getCampusEventLifecycle(
-  event: Pick<CampusEvent, 'status' | 'startAt' | 'endAt'>,
-  referenceNow: Date = new Date(),
-): CampusEventLifecycle {
-  if (event.status === 'Draft') return 'Draft';
-  const startMs = parseEventTimestampMs(event.startAt);
-  const endMs = parseEventTimestampMs(event.endAt);
-  const nowMs = referenceNow.getTime();
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return 'Upcoming';
-  if (nowMs < startMs) return 'Upcoming';
-  if (nowMs <= endMs) return 'Ongoing';
-  return 'Completed';
-}
-
-export function validateCampusEventInput(input: {
-  title: string;
-  category: string;
-  departmentCode: string;
-  hostingClub: string;
-  venue: string;
-  capacity: number;
-  startAt: string;
-  endAt: string;
-  status: CampusEventStatus;
-  facilitators: EventFacilitator[];
-}): ValidationResult {
-  const errors: Record<string, string> = {};
-
-  if (!input.title.trim() || input.title.trim().length < 3) {
-    errors.title = 'Event title must be at least 3 characters.';
-  } else if (input.title.trim().length > 120) {
-    errors.title = 'Event title must be 120 characters or fewer.';
-  }
-
-  if (!input.category.trim()) {
-    errors.category = 'Select an event category.';
-  }
-
-  if (!input.departmentCode.trim()) {
-    errors.departmentCode = 'Select a primary host department.';
-  }
-
-  if (!input.hostingClub.trim()) {
-    errors.hostingClub = 'Hosting club name is required.';
-  }
-
-  if (!input.venue.trim()) {
-    errors.venue = 'Venue or campus location is required.';
-  }
-
-  if (!Number.isInteger(input.capacity) || input.capacity < 1 || input.capacity > 50000) {
-    errors.capacity = 'Enter a valid capacity between 1 and 50,000.';
-  }
-
-  const startMs = parseEventTimestampMs(input.startAt);
-  const endMs = parseEventTimestampMs(input.endAt);
-
-  if (!Number.isFinite(startMs)) {
-    errors.startAt = 'Specify a valid start date and time.';
-  }
-  if (!Number.isFinite(endMs)) {
-    errors.endAt = 'Specify a valid end date and time.';
-  }
-  if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs <= startMs) {
-    errors.endAt = 'End date & time must be after the start date & time.';
-  }
-
-  const validFacilitators = input.facilitators.filter((f) => f.name.trim().length > 0);
-  if (input.status === 'Published' && validFacilitators.length === 0) {
-    errors.facilitators = 'Assign at least one facilitator before publishing.';
-  }
-
-  for (const fac of validFacilitators) {
-    if (fac.email && fac.email.trim() && !EMAIL_REGEX.test(fac.email.trim())) {
-      errors.facilitators = `Invalid facilitator email: ${fac.email.trim()}`;
-      break;
+  for (const p of projects) {
+    const match = /^(\d{4})-(\d{2})/.exec(p.submittedDate);
+    if (!match) continue;
+    const y = Number(match[1]);
+    const m = Number(match[2]) - 1;
+    if (y > endYear || (y === endYear && m > endMonth)) {
+      endYear = y;
+      endMonth = m;
     }
   }
 
-  return { valid: Object.keys(errors).length === 0, errors };
-}
+  const countsByKey = new Map<string, number>();
+  for (const p of projects) {
+    const match = /^(\d{4})-(\d{2})/.exec(p.submittedDate);
+    if (!match) continue;
+    const key = `${match[1]}-${match[2]}`;
+    countsByKey.set(key, (countsByKey.get(key) ?? 0) + 1);
+  }
 
-export interface CampusEventFilterOptions {
-  departmentCode: string;
-  status: 'all' | CampusEventStatus;
-  club: string;
-  query: string;
-}
-
-export function filterCampusEvents(
-  events: CampusEvent[],
-  opts: CampusEventFilterOptions,
-): CampusEvent[] {
-  const q = opts.query.trim().toLowerCase();
-  const clubFilter = opts.club.trim().toLowerCase();
-
-  return events
-    .filter((evt) => {
-      if (opts.departmentCode !== 'all' && evt.departmentCode !== opts.departmentCode) {
-        return false;
-      }
-      if (opts.status !== 'all' && evt.status !== opts.status) {
-        return false;
-      }
-      if (clubFilter && clubFilter !== 'all') {
-        const matchesHost = evt.hostingClub.toLowerCase() === clubFilter;
-        const matchesPartner = evt.collaboratingClubs.some(
-          (c) => c.toLowerCase() === clubFilter,
-        );
-        if (!matchesHost && !matchesPartner) {
-          return false;
-        }
-      }
-      if (!q) return true;
-      const haystack = [
-        evt.title,
-        evt.category,
-        evt.description,
-        evt.departmentCode,
-        evt.hostingClub,
-        evt.collaboratingClubs.join(' '),
-        evt.venue,
-        evt.facilitators.map((f) => `${f.name} ${f.role} ${f.departmentCode}`).join(' '),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(q);
-    })
-    .sort((a, b) => {
-      // Published events before Drafts, then chronological startAt descending
-      if (a.status !== b.status) {
-        return a.status === 'Published' ? -1 : 1;
-      }
-      return b.startAt.localeCompare(a.startAt);
+  const points: MonthlySubmissionPoint[] = [];
+  for (let offset = 5; offset >= 0; offset -= 1) {
+    const dt = new Date(endYear, endMonth - offset, 1);
+    const y = dt.getFullYear();
+    const m = dt.getMonth();
+    const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+    points.push({
+      monthKey: key,
+      label: SHORT_MONTHS[m],
+      count: countsByKey.get(key) ?? 0,
     });
-}
-
-export interface EventMetricsSummary {
-  total: number;
-  published: number;
-  drafts: number;
-  upcomingOrOngoing: number;
-  collaborativeEvents: number;
-  participatingClubs: number;
-  departmentsCovered: number;
-}
-
-export function computeEventMetrics(
-  events: CampusEvent[],
-  referenceNow: Date = new Date(),
-): EventMetricsSummary {
-  let published = 0;
-  let drafts = 0;
-  let upcomingOrOngoing = 0;
-  let collaborativeEvents = 0;
-  const clubs = new Set<string>();
-  const depts = new Set<string>();
-
-  for (const evt of events) {
-    if (evt.status === 'Published') published += 1;
-    else drafts += 1;
-
-    const lifecycle = getCampusEventLifecycle(evt, referenceNow);
-    if (lifecycle === 'Upcoming' || lifecycle === 'Ongoing') {
-      upcomingOrOngoing += 1;
-    }
-
-    if (evt.collaboratingClubs.length > 0) {
-      collaborativeEvents += 1;
-    }
-
-    if (evt.hostingClub.trim()) clubs.add(evt.hostingClub.trim().toLowerCase());
-    for (const c of evt.collaboratingClubs) {
-      if (c.trim()) clubs.add(c.trim().toLowerCase());
-    }
-    if (evt.departmentCode.trim()) depts.add(evt.departmentCode.trim().toUpperCase());
   }
+  return points;
+}
 
-  return {
-    total: events.length,
-    published,
-    drafts,
-    upcomingOrOngoing,
-    collaborativeEvents,
-    participatingClubs: clubs.size,
-    departmentsCovered: depts.size,
-  };
+export interface DepartmentPerformanceRow {
+  id: string;
+  code: string;
+  name: string;
+  projectsCount: number;
+  submissionCount: number;
+  verifiedCount: number;
+  verifiedRate: number;
+}
+
+export function computeDepartmentPerformance(
+  departments: Department[],
+  projects: ProjectSubmission[],
+): DepartmentPerformanceRow[] {
+  return departments
+    .map((dept) => {
+      const deptProjects = projects.filter((p) => p.departmentCode === dept.code);
+      const verifiedCount = deptProjects.filter((p) => p.status !== 'Pending').length;
+      const verifiedRate =
+        deptProjects.length > 0
+          ? Math.round((verifiedCount / deptProjects.length) * 100)
+          : 0;
+      return {
+        id: dept.id,
+        code: dept.code,
+        name: dept.name,
+        projectsCount: Math.max(dept.projectCount, deptProjects.length),
+        submissionCount: deptProjects.length,
+        verifiedCount,
+        verifiedRate,
+      };
+    })
+    .sort((a, b) => b.projectsCount - a.projectsCount);
 }
 
 

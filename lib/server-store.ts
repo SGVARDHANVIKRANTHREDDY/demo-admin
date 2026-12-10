@@ -1,21 +1,23 @@
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import {
   buildMailSnippet,
   buildProjectDecisionEmail,
   buildRoleFormattedDispatches,
   getProjectAssociatedRecipients,
 } from '@/lib/analytics';
-import { hashPassword, verifyPassword } from '@/lib/auth';
+import { getUserRecordById, getUserRecordByIdentifier, stripUserSecrets } from '@/lib/auth';
+import { hashPassword, verifyPassword } from '@/lib/auth-crypto';
+import { getDb, resolveDatabaseLocation, seedInitialTickets, syncSeedUsersIntoDb } from '@/lib/db';
 import { loadAttachmentPayloadsForRelay } from '@/lib/email-attachments';
 import { dispatchEmailsThroughRelay } from '@/lib/email-transport';
-import {
-  deleteStoredEventBanner,
-  isValidEventBannerId,
-  readStoredEventBannerMeta,
-} from '@/lib/event-banners';
+import { isStudentAssociatedWithProject, roleIdToAuditRole } from '@/lib/permissions';
 import { INITIAL_BUILDX_STATE } from '@/lib/seedData';
+import {
+  ensureLinkedProjectReviewTicketSync,
+  getTicketSummaryStatsForUser,
+  recordProjectRevisionOnLinkedTicket,
+  syncProjectCommentToLinkedTicket,
+  syncProjectDecisionToLinkedTicket,
+} from '@/lib/tickets';
 import type {
   AccountStatus,
   AuditActionType,
@@ -23,21 +25,24 @@ import type {
   AuditLogEntry,
   AuditLogScope,
   BuildXState,
-  CampusEvent,
-  CampusEventStatus,
   Department,
   EmailAttachmentMeta,
   EmailCampaignLog,
   EmailTemplate,
   EmailTemplateCategory,
-  EventFacilitator,
+  EventSummaryStats,
   MailMessage,
   MailRecipientRef,
+  NotificationItem,
   PlatformSettings,
   Principal,
+  ProjectDocument,
   ProjectStatus,
+  ProjectSubmission,
   RoleId,
   Student,
+  TicketRecord,
+  UserAccount,
 } from '@/types/buildx';
 
 interface StoredAuthRecord {
@@ -51,15 +56,7 @@ interface PersistedDatabase {
   auth?: StoredAuthRecord;
 }
 
-const DATA_DIR = process.env.BUILDX_DATA_DIR
-  ? path.resolve(process.env.BUILDX_DATA_DIR)
-  : process.env.NODE_ENV === 'production'
-    ? path.join(os.tmpdir(), 'buildx-admin-console')
-    : path.resolve(process.cwd(), 'data');
-const DB_FILE = path.join(DATA_DIR, 'buildx-db.json');
-
 const globalForStore = globalThis as unknown as {
-  __buildxDbCache?: PersistedDatabase;
   __buildxWriteQueue?: Promise<void>;
 };
 
@@ -80,32 +77,28 @@ export function formatNowTimestamp(): string {
 export function resolveActorContext(
   state: BuildXState,
   context?: { departmentCode?: string; projectSupervisor?: string; studentName?: string },
+  actorUser?: UserAccount | null,
 ): { actor: string; actorRole: AuditActorRole; scope: AuditLogScope } {
-  if (state.activeRolePreview === 'principal') {
-    const activePrincipal =
-      state.principals.find((p) => p.active)?.name ?? 'Dr. Raghavendra';
-    return { actor: activePrincipal, actorRole: 'Principal', scope: 'principal_hod' };
-  }
-  if (state.activeRolePreview === 'hod') {
-    const deptHod = context?.departmentCode
-      ? state.departments.find((d) => d.code === context.departmentCode)?.hodName
-      : undefined;
+  if (actorUser) {
+    const actorRole = roleIdToAuditRole(actorUser.role);
+    const scope: AuditLogScope =
+      actorUser.role === 'student'
+        ? 'student'
+        : actorUser.role === 'principal' || actorUser.role === 'hod'
+          ? 'principal_hod'
+          : 'admin';
     return {
-      actor: context?.projectSupervisor || deptHod || 'Dr. Harishankar',
-      actorRole: 'HOD',
-      scope: 'principal_hod',
+      actor: actorUser.name,
+      actorRole,
+      scope,
     };
   }
-  if (state.activeRolePreview === 'student') {
-    return {
-      actor: context?.studentName || 'Charan',
-      actorRole: 'Student',
-      scope: 'student',
-    };
+  const fallbackSuper = getUserRecordById('usr-super-1');
+  if (fallbackSuper) {
+    return { actor: fallbackSuper.name, actorRole: 'Super Admin', scope: 'admin' };
   }
-  if (state.activeRolePreview === 'admin') {
-    return { actor: 'Surya', actorRole: 'Admin', scope: 'admin' };
-  }
+  void context;
+  void state;
   return { actor: 'Surya', actorRole: 'Super Admin', scope: 'admin' };
 }
 
@@ -144,61 +137,59 @@ function pushAuditLog(
 }
 
 async function readDbFromDisk(): Promise<PersistedDatabase> {
-  if (globalForStore.__buildxDbCache) {
-    return globalForStore.__buildxDbCache;
-  }
-  try {
-    const raw = await fs.readFile(DB_FILE, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<PersistedDatabase>;
-    if (
-      parsed &&
-      parsed.state &&
-      Array.isArray(parsed.state.students) &&
-      Array.isArray(parsed.state.projects)
-    ) {
-      const initialFallback = cloneInitialState();
-      const db: PersistedDatabase = {
-        state: {
-          ...initialFallback,
-          ...parsed.state,
-          mailbox: Array.isArray(parsed.state.mailbox)
-            ? parsed.state.mailbox
-            : initialFallback.mailbox,
-          emailTemplates: Array.isArray(parsed.state.emailTemplates)
-            ? parsed.state.emailTemplates
-            : initialFallback.emailTemplates,
-          events: Array.isArray(parsed.state.events)
-            ? parsed.state.events
-            : initialFallback.events,
-          roles: INITIAL_BUILDX_STATE.roles,
-          settings: {
-            ...INITIAL_BUILDX_STATE.settings,
-            ...(parsed.state.settings ?? {}),
-          },
-          hasCustomPassword: Boolean(parsed.auth?.passwordHash),
+  const db = getDb();
+  const row = db
+    .prepare('SELECT value_json FROM app_state_kv WHERE key = ?')
+    .get('buildx_state') as { value_json: string } | undefined;
+
+  const superAdminRow = getUserRecordById('usr-super-1');
+  const auth: StoredAuthRecord | undefined =
+    superAdminRow?.passwordHash && superAdminRow?.passwordSalt
+      ? {
+          passwordHash: superAdminRow.passwordHash,
+          passwordSalt: superAdminRow.passwordSalt,
+          updatedAt: superAdminRow.createdAt,
+        }
+      : undefined;
+
+  if (row) {
+    const parsed = JSON.parse(row.value_json) as Partial<BuildXState>;
+    const initialFallback = cloneInitialState();
+    return {
+      state: {
+        ...initialFallback,
+        ...parsed,
+        mailbox: Array.isArray(parsed.mailbox) ? parsed.mailbox : initialFallback.mailbox,
+        emailTemplates: Array.isArray(parsed.emailTemplates)
+          ? parsed.emailTemplates
+          : initialFallback.emailTemplates,
+        roles: INITIAL_BUILDX_STATE.roles,
+        settings: {
+          ...INITIAL_BUILDX_STATE.settings,
+          ...(parsed.settings ?? {}),
         },
-        auth: parsed.auth,
-      };
-      globalForStore.__buildxDbCache = db;
-      return db;
-    }
-  } catch {
-    // Seed new database file below
+        hasCustomPassword: Boolean(auth?.passwordHash),
+      },
+      auth,
+    };
   }
 
-  const seeded: PersistedDatabase = {
-    state: cloneInitialState(),
-  };
-  await persistDbToDisk(seeded);
-  return seeded;
+  const seededState = cloneInitialState();
+  db.prepare('INSERT OR REPLACE INTO app_state_kv (key, value_json, updated_at) VALUES (?, ?, ?)').run(
+    'buildx_state',
+    JSON.stringify(seededState),
+    formatNowTimestamp(),
+  );
+  return { state: seededState, auth };
 }
 
-async function persistDbToDisk(db: PersistedDatabase): Promise<void> {
-  globalForStore.__buildxDbCache = db;
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const tempPath = `${DB_FILE}.tmp-${process.pid}-${Date.now()}`;
-  await fs.writeFile(tempPath, JSON.stringify(db, null, 2), 'utf8');
-  await fs.rename(tempPath, DB_FILE);
+async function persistDbToDisk(persisted: PersistedDatabase): Promise<void> {
+  const db = getDb();
+  db.prepare('INSERT OR REPLACE INTO app_state_kv (key, value_json, updated_at) VALUES (?, ?, ?)').run(
+    'buildx_state',
+    JSON.stringify(persisted.state),
+    formatNowTimestamp(),
+  );
 }
 
 async function withDbMutation<T>(
@@ -226,25 +217,160 @@ async function withDbMutation<T>(
   }
 }
 
-export async function getPublicBuildXState(): Promise<BuildXState> {
-  const db = await readDbFromDisk();
+function getQuickEventStatsSnapshot(): EventSummaryStats {
+  const sqlite = getDb();
+  const today = new Date().toISOString().slice(0, 10);
+  const evRow = sqlite
+    .prepare(
+      `SELECT
+         COUNT(*) AS total,
+         SUM(CASE WHEN status IN ('Published', 'Ongoing') AND event_date >= ? THEN 1 ELSE 0 END) AS upcoming,
+         SUM(CASE WHEN status = 'Published' THEN 1 ELSE 0 END) AS published,
+         SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) AS completed,
+         SUM(CASE WHEN status = 'Cancelled' THEN 1 ELSE 0 END) AS cancelled
+       FROM events`,
+    )
+    .get(today) as {
+      total: number | null;
+      upcoming: number | null;
+      published: number | null;
+      completed: number | null;
+      cancelled: number | null;
+    };
+  const regRow = sqlite
+    .prepare(
+      `SELECT COUNT(*) AS cnt FROM event_registrations WHERE status IN ('Confirmed', 'Pending Approval')`,
+    )
+    .get() as { cnt: number | null };
+  const taskRow = sqlite
+    .prepare(
+      `SELECT
+         SUM(CASE WHEN status != 'Completed' THEN 1 ELSE 0 END) AS open_cnt,
+         SUM(CASE WHEN status != 'Completed' AND due_date < ? THEN 1 ELSE 0 END) AS overdue_cnt
+       FROM event_tasks`,
+    )
+    .get(today) as { open_cnt: number | null; overdue_cnt: number | null };
+  const certRow = sqlite
+    .prepare(`SELECT COUNT(*) AS cnt FROM certificates WHERE validity_status = 'Valid'`)
+    .get() as { cnt: number | null };
+
   return {
-    ...db.state,
-    hasCustomPassword: Boolean(db.auth?.passwordHash),
+    totalEvents: Number(evRow?.total ?? 0),
+    upcomingEvents: Number(evRow?.upcoming ?? 0),
+    publishedEvents: Number(evRow?.published ?? 0),
+    activeRegistrations: Number(regRow?.cnt ?? 0),
+    completedEvents: Number(evRow?.completed ?? 0),
+    cancelledEvents: Number(evRow?.cancelled ?? 0),
+    openTasks: Number(taskRow?.open_cnt ?? 0),
+    overdueTasks: Number(taskRow?.overdue_cnt ?? 0),
+    certificatesIssued: Number(certRow?.cnt ?? 0),
   };
+}
+
+function buildPublicStateEnvelope(
+  rawState: BuildXState,
+  currentUser?: UserAccount | null,
+): BuildXState {
+  const resolvedUser =
+    currentUser ??
+    (() => {
+      const row = getUserRecordById('usr-super-1');
+      return row ? stripUserSecrets(row) : undefined;
+    })();
+
+  const storageHealth = resolveDatabaseLocation();
+  const ticketStats = resolvedUser ? getTicketSummaryStatsForUser(resolvedUser) : undefined;
+  const eventStats = getQuickEventStatsSnapshot();
+  const orgRow = getDb().prepare('SELECT COUNT(*) AS cnt FROM organizations').get() as
+    | { cnt: number }
+    | undefined;
+  const organizationsCount = Number(orgRow?.cnt ?? 0);
+
+  if (resolvedUser?.role === 'student') {
+    const ownStudents = rawState.students.filter(
+      (s) =>
+        s.email.toLowerCase() === resolvedUser.email.toLowerCase() ||
+        (resolvedUser.studentId &&
+          s.studentId.toLowerCase() === resolvedUser.studentId.toLowerCase()),
+    );
+    const ownProjects = rawState.projects.filter((p) =>
+      isStudentAssociatedWithProject(resolvedUser, p),
+    );
+    const ownNotifications = rawState.notifications.filter(
+      (n) =>
+        n.targetRoute.startsWith('/tickets') ||
+        n.targetRoute.startsWith('/projects') ||
+        n.targetRoute.startsWith('/events'),
+    );
+    return {
+      ...rawState,
+      students: ownStudents,
+      projects: ownProjects,
+      principals: [],
+      emailLogs: [],
+      emailTemplates: [],
+      mailbox: [],
+      auditLogs: [],
+      activities: [],
+      notifications: ownNotifications,
+      hasCustomPassword: Boolean(resolvedUser.hasPassword),
+      currentUser: resolvedUser,
+      ticketStats,
+      eventStats,
+      organizationsCount,
+      storageHealth,
+    };
+  }
+
+  return {
+    ...rawState,
+    hasCustomPassword: Boolean(resolvedUser?.hasPassword ?? rawState.hasCustomPassword),
+    currentUser: resolvedUser,
+    ticketStats,
+    eventStats,
+    organizationsCount,
+    storageHealth,
+  };
+}
+
+export async function getPublicBuildXState(currentUser?: UserAccount | null): Promise<BuildXState> {
+  const db = getDb();
+  void db;
+  const persisted = await readDbFromDisk();
+  return buildPublicStateEnvelope(
+    {
+      ...persisted.state,
+      hasCustomPassword: Boolean(persisted.auth?.passwordHash),
+    },
+    currentUser,
+  );
 }
 
 export async function resetServerDatabase(): Promise<BuildXState> {
   return withDbMutation((current) => {
+    const db = getDb();
+    const freshState = cloneInitialState();
+    db.exec(`
+      DELETE FROM ticket_email_deliveries;
+      DELETE FROM ticket_assignment_history;
+      DELETE FROM ticket_activities;
+      DELETE FROM ticket_attachments;
+      DELETE FROM ticket_messages;
+      DELETE FROM tickets;
+      DELETE FROM ticket_counters;
+    `);
+    syncSeedUsersIntoDb(db, freshState);
+    seedInitialTickets(db, freshState);
+
     const fresh: PersistedDatabase = {
-      state: cloneInitialState(),
+      state: freshState,
       auth: current.auth,
     };
     fresh.state.hasCustomPassword = Boolean(current.auth?.passwordHash);
     if (current.auth?.updatedAt) {
       fresh.state.passwordLastUpdated = current.auth.updatedAt;
     }
-    return { db: fresh, result: fresh.state };
+    return { db: fresh, result: buildPublicStateEnvelope(fresh.state) };
   });
 }
 
@@ -616,18 +742,28 @@ export async function applyProjectDecision(
   projectId: string,
   status: ProjectStatus,
   note?: string,
-): Promise<{ state: BuildXState; recipientsCount: number; deliveryMode: string } | null> {
+  actorUser?: UserAccount | null,
+): Promise<{
+  state: BuildXState;
+  recipientsCount: number;
+  deliveryMode: string;
+  linkedTicket?: TicketRecord;
+} | null> {
   return withDbMutation(async (db) => {
     const prev = db.state;
     const proj = prev.projects.find((p) => p.id === projectId);
     if (!proj) return { db, result: null };
 
     const stamp = formatNowTimestamp();
-    const actorCtx = resolveActorContext(prev, {
-      departmentCode: proj.departmentCode,
-      projectSupervisor: proj.supervisor,
-      studentName: proj.studentName,
-    });
+    const actorCtx = resolveActorContext(
+      prev,
+      {
+        departmentCode: proj.departmentCode,
+        projectSupervisor: proj.supervisor,
+        studentName: proj.studentName,
+      },
+      actorUser,
+    );
     const cleanNote = note?.trim() || undefined;
     const recipients = getProjectAssociatedRecipients(prev, projectId);
     const decisionEmail = buildProjectDecisionEmail({
@@ -725,6 +861,27 @@ export async function applyProjectDecision(
             verificationNote: cleanNote,
           };
 
+    const sqlite = getDb();
+    const resolvedUser: UserAccount =
+      actorUser ??
+      stripUserSecrets(
+        getUserRecordById('usr-super-1') ?? {
+          id: 'usr-super-1',
+          name: 'Surya',
+          email: 'surya@buildx.edu',
+          role: 'super_admin',
+          active: true,
+          createdAt: stamp,
+        },
+      );
+    const linkedTicket = syncProjectDecisionToLinkedTicket(
+      sqlite,
+      proj,
+      status,
+      cleanNote,
+      resolvedUser,
+    );
+
     const nextState: BuildXState = {
       ...prev,
       projects: prev.projects.map((p) =>
@@ -776,9 +933,10 @@ export async function applyProjectDecision(
     return {
       db: { ...db, state: nextState },
       result: {
-        state: nextState,
+        state: buildPublicStateEnvelope(nextState, actorUser),
         recipientsCount: recipients.length,
         deliveryMode: relayResult.deliveryMode,
+        linkedTicket,
       },
     };
   });
@@ -787,19 +945,40 @@ export async function applyProjectDecision(
 export async function appendProjectComment(
   projectId: string,
   text: string,
+  actorUser?: UserAccount | null,
 ): Promise<BuildXState | null> {
   return withDbMutation((db) => {
     const prev = db.state;
     const proj = prev.projects.find((p) => p.id === projectId);
     if (!proj) return { db, result: null };
     const trimmed = text.trim();
-    if (!trimmed) return { db, result: prev };
+    if (!trimmed) return { db, result: buildPublicStateEnvelope(prev, actorUser) };
     const stamp = formatNowTimestamp();
-    const actorCtx = resolveActorContext(prev, {
-      departmentCode: proj.departmentCode,
-      projectSupervisor: proj.supervisor,
-      studentName: proj.studentName,
-    });
+    const actorCtx = resolveActorContext(
+      prev,
+      {
+        departmentCode: proj.departmentCode,
+        projectSupervisor: proj.supervisor,
+        studentName: proj.studentName,
+      },
+      actorUser,
+    );
+
+    const sqlite = getDb();
+    const resolvedUser: UserAccount =
+      actorUser ??
+      stripUserSecrets(
+        getUserRecordById('usr-super-1') ?? {
+          id: 'usr-super-1',
+          name: 'Surya',
+          email: 'surya@buildx.edu',
+          role: 'super_admin',
+          active: true,
+          createdAt: stamp,
+        },
+      );
+    syncProjectCommentToLinkedTicket(sqlite, proj, trimmed, resolvedUser);
+
     const nextState: BuildXState = {
       ...prev,
       projects: prev.projects.map((p) =>
@@ -834,7 +1013,232 @@ export async function appendProjectComment(
         stamp,
       ),
     };
-    return { db: { ...db, state: nextState }, result: nextState };
+    return {
+      db: { ...db, state: nextState },
+      result: buildPublicStateEnvelope(nextState, actorUser),
+    };
+  });
+}
+
+export async function createProjectSubmissionOnServer(
+  input: {
+    title: string;
+    category: string;
+    departmentCode: string;
+    supervisor?: string;
+    abstract: string;
+    documentName?: string;
+    documentSummary?: string;
+  },
+  actorUser: UserAccount,
+): Promise<{
+  state: BuildXState;
+  project: ProjectSubmission;
+  linkedTicket: TicketRecord;
+}> {
+  return withDbMutation((db) => {
+    const prev = db.state;
+    const stamp = formatNowTimestamp();
+    const today = new Date().toISOString().slice(0, 10);
+    const nextNum = prev.projects.length + 1;
+    const code = `PR${nextNum}`;
+    const dept = prev.departments.find((d) => d.code === input.departmentCode);
+    const studentName = actorUser.role === 'student' ? actorUser.name : actorUser.name;
+    const studentId = actorUser.studentId ?? `BX2026${input.departmentCode.slice(0, 2)}${String(100 + nextNum)}`;
+
+    const doc: ProjectDocument = {
+      id: `doc-${Date.now()}`,
+      name: input.documentName?.trim() || `${code}_Project_Report.pdf`,
+      sizeLabel: '2.4 MB',
+      pages: 24,
+      summary: input.documentSummary?.trim() || input.abstract.trim().slice(0, 220),
+    };
+
+    const project: ProjectSubmission = {
+      id: `pr${Date.now()}`,
+      code,
+      title: input.title.trim(),
+      category: input.category.trim() || 'Engineering',
+      studentName,
+      studentId,
+      departmentCode: input.departmentCode,
+      departmentName: dept?.name ?? input.departmentCode,
+      supervisor: input.supervisor?.trim() || dept?.hodName || 'Department Supervisor',
+      submittedDate: today,
+      status: 'Pending',
+      abstract: input.abstract.trim(),
+      documents: [doc],
+      comments: [],
+      history: [
+        {
+          id: `h-${Date.now()}`,
+          action: 'Submitted',
+          actor: studentName,
+          timestamp: stamp,
+        },
+      ],
+    };
+
+    const sqlite = getDb();
+    const { ticket: linkedTicket } = ensureLinkedProjectReviewTicketSync(
+      sqlite,
+      project,
+      actorUser,
+      actorUser.email,
+    );
+
+    const actorCtx = resolveActorContext(
+      prev,
+      { departmentCode: project.departmentCode, studentName: project.studentName },
+      actorUser,
+    );
+
+    const nextState: BuildXState = {
+      ...prev,
+      projects: [project, ...prev.projects],
+      departments: prev.departments.map((d) =>
+        d.code === project.departmentCode
+          ? { ...d, projectCount: d.projectCount + 1 }
+          : d,
+      ),
+      notifications: [
+        {
+          id: `not-${Date.now()}`,
+          title: `New Project & Review Ticket ${linkedTicket.ticketNumber}`,
+          description: `${project.title} (${project.code}) submitted in ${project.departmentCode}.`,
+          timeLabel: 'Just now',
+          read: false,
+          targetRoute: `/tickets/${linkedTicket.id}`,
+        },
+        ...prev.notifications.slice(0, 29),
+      ],
+      activities: pushActivity(prev, actorCtx.actor, 'submitted project', project.title),
+      auditLogs: pushAuditLog(
+        prev,
+        {
+          ...actorCtx,
+          action: 'Submitted',
+          summary: `Submitted project ${project.title} (${project.code}) and created ${linkedTicket.ticketNumber}`,
+          projectId: project.id,
+          projectCode: project.code,
+          projectTitle: project.title,
+          departmentCode: project.departmentCode,
+          newStatus: 'Pending',
+        },
+        stamp,
+      ),
+    };
+
+    return {
+      db: { ...db, state: nextState },
+      result: {
+        state: buildPublicStateEnvelope(nextState, actorUser),
+        project,
+        linkedTicket,
+      },
+    };
+  });
+}
+
+export async function submitProjectRevisionOnServer(
+  projectId: string,
+  input: {
+    documentName: string;
+    documentSummary: string;
+    revisionNote: string;
+  },
+  actorUser: UserAccount,
+): Promise<{
+  state: BuildXState;
+  project: ProjectSubmission;
+  linkedTicket: TicketRecord;
+} | null> {
+  return withDbMutation((db) => {
+    const prev = db.state;
+    const proj = prev.projects.find((p) => p.id === projectId);
+    if (!proj) return { db, result: null };
+
+    const stamp = formatNowTimestamp();
+    const newDoc: ProjectDocument = {
+      id: `doc-rev-${Date.now()}`,
+      name: input.documentName.trim(),
+      sizeLabel: '2.8 MB',
+      pages: 28,
+      summary: input.documentSummary.trim(),
+    };
+
+    const updatedProj: ProjectSubmission = {
+      ...proj,
+      status: proj.status === 'Revision Required' ? 'Under Review' : proj.status,
+      documents: [...proj.documents, newDoc],
+      history: [
+        ...proj.history,
+        {
+          id: `h-rev-${Date.now()}`,
+          action: 'Revision Submitted',
+          actor: actorUser.name,
+          timestamp: stamp,
+          note: input.revisionNote.trim(),
+        },
+      ],
+    };
+
+    const sqlite = getDb();
+    const linkedTicket = recordProjectRevisionOnLinkedTicket(
+      sqlite,
+      updatedProj,
+      input.revisionNote.trim(),
+      newDoc.name,
+      actorUser,
+    );
+
+    const actorCtx = resolveActorContext(
+      prev,
+      { departmentCode: proj.departmentCode, studentName: proj.studentName },
+      actorUser,
+    );
+
+    const nextState: BuildXState = {
+      ...prev,
+      projects: prev.projects.map((p) => (p.id === projectId ? updatedProj : p)),
+      notifications: [
+        {
+          id: `not-rev-${Date.now()}`,
+          title: `Revision Uploaded on ${linkedTicket.ticketNumber}`,
+          description: `${actorUser.name} uploaded ${newDoc.name} for ${proj.code}.`,
+          timeLabel: 'Just now',
+          read: false,
+          targetRoute: `/tickets/${linkedTicket.id}`,
+        },
+        ...prev.notifications.slice(0, 29),
+      ],
+      activities: pushActivity(prev, actorCtx.actor, 'uploaded revision for', proj.title),
+      auditLogs: pushAuditLog(
+        prev,
+        {
+          ...actorCtx,
+          action: 'Project Updated',
+          summary: `Submitted revised document ${newDoc.name} on ${proj.code} (linked ${linkedTicket.ticketNumber})`,
+          projectId: proj.id,
+          projectCode: proj.code,
+          projectTitle: proj.title,
+          departmentCode: proj.departmentCode,
+          previousStatus: proj.status,
+          newStatus: updatedProj.status,
+          reasonOrNote: input.revisionNote.trim(),
+        },
+        stamp,
+      ),
+    };
+
+    return {
+      db: { ...db, state: nextState },
+      result: {
+        state: buildPublicStateEnvelope(nextState, actorUser),
+        project: updatedProj,
+        linkedTicket,
+      },
+    };
   });
 }
 
@@ -1012,18 +1416,33 @@ export async function recordSignOutEvent(): Promise<BuildXState> {
   });
 }
 
-export async function updateAdminPasswordOnServer(newPassword: string): Promise<BuildXState> {
+export async function updateAdminPasswordOnServer(
+  newPassword: string,
+  userId: string = 'usr-super-1',
+): Promise<BuildXState> {
   return withDbMutation((db) => {
     const prev = db.state;
     const stamp = formatNowTimestamp();
-    const actorCtx = resolveActorContext(prev);
+    const targetUserRow = getUserRecordById(userId);
+    const targetUser = targetUserRow ? stripUserSecrets(targetUserRow) : undefined;
+    const actorCtx = resolveActorContext(prev, undefined, targetUser);
     const { salt, hash } = hashPassword(newPassword);
+
+    const sqlite = getDb();
+    sqlite
+      .prepare('UPDATE users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ?')
+      .run(hash, salt, stamp, targetUser?.id ?? 'usr-super-1');
 
     const nextState: BuildXState = {
       ...prev,
       passwordLastUpdated: stamp,
       hasCustomPassword: true,
-      activities: pushActivity(prev, actorCtx.actor, 'updated password for', 'Admin account'),
+      activities: pushActivity(
+        prev,
+        actorCtx.actor,
+        'updated password for',
+        targetUser?.name ?? 'Admin account',
+      ),
       auditLogs: pushAuditLog(
         prev,
         {
@@ -1044,28 +1463,72 @@ export async function updateAdminPasswordOnServer(newPassword: string): Promise<
           updatedAt: stamp,
         },
       },
-      result: nextState,
+      result: buildPublicStateEnvelope(nextState, targetUser),
     };
   });
 }
 
-export async function verifySignInPassword(password?: string): Promise<{
+export async function verifySignInPassword(
+  password?: string,
+  identifier?: string,
+): Promise<{
   ok: boolean;
   requiresPassword: boolean;
+  user?: UserAccount;
   error?: string;
 }> {
-  const db = await readDbFromDisk();
-  if (!db.auth?.passwordHash) {
-    return { ok: true, requiresPassword: false };
+  const db = getDb();
+  void db;
+  const userRow = identifier
+    ? getUserRecordByIdentifier(identifier)
+    : getUserRecordById('usr-super-1');
+
+  if (!userRow) {
+    return {
+      ok: false,
+      requiresPassword: false,
+      error: 'Account not found. Check your email or student ID.',
+    };
   }
+  if (!userRow.active) {
+    return {
+      ok: false,
+      requiresPassword: false,
+      error: 'This account is inactive or suspended.',
+    };
+  }
+
+  const requiresPassword =
+    Boolean(userRow.passwordHash) || process.env.BUILDX_REQUIRE_PASSWORD === 'true';
+
+  if (!userRow.passwordHash) {
+    if (process.env.BUILDX_REQUIRE_PASSWORD === 'true') {
+      return {
+        ok: false,
+        requiresPassword: true,
+        error: 'Password sign-in is enforced and this account has no password configured.',
+      };
+    }
+    return {
+      ok: true,
+      requiresPassword: false,
+      user: stripUserSecrets(userRow),
+    };
+  }
+
   if (!password) {
     return {
       ok: false,
       requiresPassword: true,
-      error: 'Enter your updated admin password to sign back in.',
+      error: `Enter the password for ${userRow.name} (${userRow.email}) to sign in.`,
     };
   }
-  const valid = verifyPassword(password, db.auth.passwordSalt, db.auth.passwordHash);
+
+  const valid = verifyPassword(
+    password,
+    userRow.passwordSalt ?? '',
+    userRow.passwordHash,
+  );
   if (!valid) {
     return {
       ok: false,
@@ -1073,7 +1536,11 @@ export async function verifySignInPassword(password?: string): Promise<{
       error: 'Incorrect password. Please try again.',
     };
   }
-  return { ok: true, requiresPassword: true };
+  return {
+    ok: true,
+    requiresPassword,
+    user: stripUserSecrets(userRow),
+  };
 }
 
 export async function saveOrUpdateDraftOnServer(input: {
@@ -1444,309 +1911,175 @@ export async function deleteEmailTemplateOnServer(id: string): Promise<BuildXSta
   });
 }
 
-export interface CampusEventUpsertPayload {
-  title: string;
-  category: string;
-  description: string;
-  departmentCode: string;
-  hostingClub: string;
-  collaboratingClubs: string[];
-  facilitators: EventFacilitator[];
-  venue: string;
-  capacity: number;
-  startAt: string;
-  endAt: string;
-  status: CampusEventStatus;
-  bannerImageId?: string;
-  bannerImageUrl?: string;
-  bannerFileName?: string;
+export async function readBuildXRawState(): Promise<BuildXState> {
+  const persisted = await readDbFromDisk();
+  return persisted.state;
 }
 
-function sanitizeEventCollaboratingClubs(clubs: string[]): string[] {
-  const seen = new Set<string>();
-  const cleaned: string[] = [];
-  for (const raw of clubs) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    cleaned.push(trimmed);
-  }
-  return cleaned;
-}
-
-function sanitizeEventFacilitators(facilitators: EventFacilitator[]): EventFacilitator[] {
-  return facilitators
-    .filter((f) => f && f.name && f.name.trim())
-    .map((f, idx) => ({
-      id: f.id?.trim() || `fac-${Date.now()}-${idx}`,
-      name: f.name.trim(),
-      role: f.role?.trim() || 'Facilitator',
-      departmentCode: f.departmentCode?.trim().toUpperCase() || 'CAMPUS',
-      email: f.email?.trim() || undefined,
-    }));
-}
-
-async function resolveSafeBannerFields(input: {
-  bannerImageId?: string;
-  bannerImageUrl?: string;
-  bannerFileName?: string;
-}): Promise<{
-  bannerImageId?: string;
-  bannerImageUrl?: string;
-  bannerFileName?: string;
-}> {
-  if (input.bannerImageId && isValidEventBannerId(input.bannerImageId)) {
-    const meta = await readStoredEventBannerMeta(input.bannerImageId);
-    if (meta) {
-      return {
-        bannerImageId: meta.id,
-        bannerImageUrl: `/api/events/banner/${encodeURIComponent(meta.id)}`,
-        bannerFileName: meta.fileName,
-      };
-    }
-  }
-  if (
-    input.bannerImageUrl &&
-    input.bannerImageUrl.startsWith('/images/events/') &&
-    !input.bannerImageUrl.includes('..')
-  ) {
-    return {
-      bannerImageUrl: input.bannerImageUrl,
-      bannerFileName: input.bannerFileName?.trim() || undefined,
-    };
-  }
-  return {};
-}
-
-export async function createCampusEventOnServer(
-  input: CampusEventUpsertPayload,
-): Promise<{ state: BuildXState; event: CampusEvent }> {
-  const resolvedBanner = await resolveSafeBannerFields(input);
-
+export async function appendBuildXNotificationAndAudit(input: {
+  actorUser?: UserAccount | null;
+  activityAction?: string;
+  activityTarget?: string;
+  audit?: {
+    action: AuditActionType;
+    summary: string;
+    affectedEntity?: string;
+    departmentCode?: string;
+    recipientsNotified?: number;
+    reasonOrNote?: string;
+    previousStatus?: string;
+    newStatus?: string;
+  };
+  notifications?: Array<{
+    id?: string;
+    title: string;
+    description: string;
+    targetRoute: string;
+  }>;
+}): Promise<BuildXState> {
   return withDbMutation((db) => {
     const prev = db.state;
     const stamp = formatNowTimestamp();
-    const actorCtx = resolveActorContext(prev, {
-      departmentCode: input.departmentCode,
-    });
+    const actorCtx = resolveActorContext(prev, undefined, input.actorUser);
 
-    const newEvent: CampusEvent = {
-      id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: input.title.trim(),
-      category: input.category.trim(),
-      description: input.description.trim(),
-      departmentCode: input.departmentCode.trim().toUpperCase(),
-      hostingClub: input.hostingClub.trim(),
-      collaboratingClubs: sanitizeEventCollaboratingClubs(input.collaboratingClubs),
-      facilitators: sanitizeEventFacilitators(input.facilitators),
-      venue: input.venue.trim(),
-      capacity: input.capacity,
-      startAt: input.startAt.trim(),
-      endAt: input.endAt.trim(),
-      status: input.status,
-      ...resolvedBanner,
-      createdBy: actorCtx.actor,
-      createdAt: stamp,
-      updatedAt: stamp,
-    };
-
-    const actionVerb = newEvent.status === 'Draft' ? 'saved event draft:' : 'created event:';
-
-    const nextState: BuildXState = {
-      ...prev,
-      events: [newEvent, ...(prev.events ?? [])],
-      activities: pushActivity(prev, actorCtx.actor, actionVerb, newEvent.title),
-      auditLogs: pushAuditLog(
-        prev,
-        {
-          ...actorCtx,
-          action: 'Event Created',
-          departmentCode: newEvent.departmentCode,
-          summary: `${
-            newEvent.status === 'Draft' ? 'Saved draft event' : 'Published event'
-          } "${newEvent.title}" hosted by ${newEvent.hostingClub} (${newEvent.startAt} – ${newEvent.endAt})`,
-          affectedEntity: newEvent.title,
-        },
-        stamp,
-      ),
-    };
-
-    return { db: { ...db, state: nextState }, result: { state: nextState, event: newEvent } };
-  });
-}
-
-export async function updateCampusEventOnServer(
-  id: string,
-  patch: Partial<CampusEventUpsertPayload> & { clearBanner?: boolean },
-): Promise<{ state: BuildXState; event: CampusEvent } | null> {
-  let resolvedBanner:
-    | {
-        bannerImageId?: string;
-        bannerImageUrl?: string;
-        bannerFileName?: string;
+    let nextNotifications = prev.notifications;
+    if (input.notifications && input.notifications.length > 0) {
+      const additions: NotificationItem[] = [];
+      for (const item of input.notifications) {
+        const candidateId =
+          item.id ?? `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const alreadyExists = prev.notifications.some(
+          (existing) =>
+            existing.id === candidateId ||
+            (existing.title === item.title && existing.targetRoute === item.targetRoute),
+        );
+        if (!alreadyExists) {
+          additions.push({
+            id: candidateId,
+            title: item.title,
+            description: item.description,
+            timeLabel: 'Just now',
+            read: false,
+            targetRoute: item.targetRoute,
+          });
+        }
       }
-    | undefined;
-
-  if (!patch.clearBanner && (patch.bannerImageId !== undefined || patch.bannerImageUrl !== undefined)) {
-    resolvedBanner = await resolveSafeBannerFields({
-      bannerImageId: patch.bannerImageId,
-      bannerImageUrl: patch.bannerImageUrl,
-      bannerFileName: patch.bannerFileName,
-    });
-  }
-
-  let orphanedBannerId: string | null = null;
-
-  const result = await withDbMutation((db) => {
-    const prev = db.state;
-    const existingList = prev.events ?? [];
-    const target = existingList.find((e) => e.id === id);
-    if (!target) return { db, result: null };
-
-    const stamp = formatNowTimestamp();
-    const nextDeptCode = (patch.departmentCode ?? target.departmentCode).trim().toUpperCase();
-    const actorCtx = resolveActorContext(prev, {
-      departmentCode: nextDeptCode,
-    });
-
-    const nextBannerFields = patch.clearBanner
-      ? { bannerImageId: undefined, bannerImageUrl: undefined, bannerFileName: undefined }
-      : resolvedBanner !== undefined
-        ? {
-            bannerImageId: resolvedBanner.bannerImageId,
-            bannerImageUrl: resolvedBanner.bannerImageUrl,
-            bannerFileName: resolvedBanner.bannerFileName,
-          }
-        : {
-            bannerImageId: target.bannerImageId,
-            bannerImageUrl: target.bannerImageUrl,
-            bannerFileName: target.bannerFileName,
-          };
-
-    if (
-      target.bannerImageId &&
-      target.bannerImageId !== nextBannerFields.bannerImageId
-    ) {
-      const stillReferencedElsewhere = existingList.some(
-        (e) => e.id !== id && e.bannerImageId === target.bannerImageId,
-      );
-      if (!stillReferencedElsewhere) {
-        orphanedBannerId = target.bannerImageId;
+      if (additions.length > 0) {
+        nextNotifications = [...additions, ...prev.notifications].slice(0, 60);
       }
     }
 
-    const updatedEvent: CampusEvent = {
-      ...target,
-      title: patch.title !== undefined ? patch.title.trim() : target.title,
-      category: patch.category !== undefined ? patch.category.trim() : target.category,
-      description:
-        patch.description !== undefined ? patch.description.trim() : target.description,
-      departmentCode: nextDeptCode,
-      hostingClub:
-        patch.hostingClub !== undefined ? patch.hostingClub.trim() : target.hostingClub,
-      collaboratingClubs:
-        patch.collaboratingClubs !== undefined
-          ? sanitizeEventCollaboratingClubs(patch.collaboratingClubs)
-          : target.collaboratingClubs,
-      facilitators:
-        patch.facilitators !== undefined
-          ? sanitizeEventFacilitators(patch.facilitators)
-          : target.facilitators,
-      venue: patch.venue !== undefined ? patch.venue.trim() : target.venue,
-      capacity: patch.capacity !== undefined ? patch.capacity : target.capacity,
-      startAt: patch.startAt !== undefined ? patch.startAt.trim() : target.startAt,
-      endAt: patch.endAt !== undefined ? patch.endAt.trim() : target.endAt,
-      status: patch.status !== undefined ? patch.status : target.status,
-      ...nextBannerFields,
-      updatedAt: stamp,
-    };
-
-    const scheduleChanged =
-      updatedEvent.startAt !== target.startAt || updatedEvent.endAt !== target.endAt;
-    const bannerChanged =
-      updatedEvent.bannerImageId !== target.bannerImageId ||
-      updatedEvent.bannerImageUrl !== target.bannerImageUrl;
-    const publishedNow = target.status === 'Draft' && updatedEvent.status === 'Published';
-
-    const changeNote = publishedNow
-      ? `Published draft event "${updatedEvent.title}"`
-      : bannerChanged && nextBannerFields.bannerImageUrl
-        ? `Updated event banner for "${updatedEvent.title}"`
-        : scheduleChanged
-          ? `Adjusted event schedule for "${updatedEvent.title}" (${updatedEvent.startAt} – ${updatedEvent.endAt})`
-          : `Updated event "${updatedEvent.title}"`;
-
     const nextState: BuildXState = {
       ...prev,
-      events: existingList.map((e) => (e.id === id ? updatedEvent : e)),
-      activities: pushActivity(prev, actorCtx.actor, 'updated event:', updatedEvent.title),
-      auditLogs: pushAuditLog(
-        prev,
-        {
-          ...actorCtx,
-          action: 'Event Updated',
-          departmentCode: updatedEvent.departmentCode,
-          summary: changeNote,
-          affectedEntity: updatedEvent.title,
-        },
-        stamp,
-      ),
+      notifications: nextNotifications,
+      activities:
+        input.activityAction && input.activityTarget
+          ? pushActivity(prev, actorCtx.actor, input.activityAction, input.activityTarget)
+          : prev.activities,
+      auditLogs: input.audit
+        ? pushAuditLog(
+            prev,
+            {
+              ...actorCtx,
+              action: input.audit.action,
+              summary: input.audit.summary,
+              affectedEntity: input.audit.affectedEntity,
+              departmentCode: input.audit.departmentCode,
+              recipientsNotified: input.audit.recipientsNotified,
+              reasonOrNote: input.audit.reasonOrNote,
+              previousStatus: input.audit.previousStatus,
+              newStatus: input.audit.newStatus,
+            },
+            stamp,
+          )
+        : prev.auditLogs,
     };
 
-    return {
-      db: { ...db, state: nextState },
-      result: { state: nextState, event: updatedEvent },
-    };
+    return { db: { ...db, state: nextState }, result: nextState };
   });
-
-  if (orphanedBannerId) {
-    await deleteStoredEventBanner(orphanedBannerId);
-  }
-
-  return result;
 }
 
-export async function deleteCampusEventOnServer(id: string): Promise<BuildXState | null> {
-  let orphanedBannerId: string | null = null;
-
-  const result = await withDbMutation((db) => {
+export async function recordPersonalizedEmailBatchLogInStore(input: {
+  actorUser?: UserAccount | null;
+  subject: string;
+  bodyPreview: string;
+  audienceSummary: string;
+  recipients: Array<{
+    name: string;
+    email: string;
+    departmentCode?: string;
+  }>;
+  deliveryMode: 'smtp' | 'server_queue';
+  auditSummary: string;
+  attachments?: EmailAttachmentMeta[];
+  rolePreviews?: Array<{
+    role: 'Student' | 'HOD' | 'Principal' | 'Custom';
+    recipientEmail: string;
+    formattedEmail: string;
+  }>;
+}): Promise<BuildXState> {
+  return withDbMutation((db) => {
     const prev = db.state;
-    const existingList = prev.events ?? [];
-    const target = existingList.find((e) => e.id === id);
-    if (!target) return { db, result: null };
-
-    const remaining = existingList.filter((e) => e.id !== id);
-    if (
-      target.bannerImageId &&
-      !remaining.some((e) => e.bannerImageId === target.bannerImageId)
-    ) {
-      orphanedBannerId = target.bannerImageId;
-    }
-
     const stamp = formatNowTimestamp();
-    const actorCtx = resolveActorContext(prev, {
-      departmentCode: target.departmentCode,
-    });
+    const actorCtx = resolveActorContext(prev, undefined, input.actorUser);
+    const verifiedAttachments = input.attachments ?? [];
+
+    const entry: EmailCampaignLog = {
+      id: `mail-batch-${Date.now()}`,
+      subject: input.subject.trim(),
+      audienceSummary: input.audienceSummary,
+      recipientCount: input.recipients.length,
+      sentAt: stamp,
+      senderEmail: prev.settings.email.senderEmail,
+      status: 'Sent',
+      deliveryMode: input.deliveryMode,
+      sampleRecipients: input.recipients.slice(0, 3).map((r) => r.email),
+      attachments: verifiedAttachments.length > 0 ? verifiedAttachments : undefined,
+      rolePreviews: input.rolePreviews,
+    };
+
+    const sentMailRecord: MailMessage = {
+      id: `msg-batch-${Date.now()}`,
+      folder: 'sent',
+      fromName: prev.settings.email.senderName,
+      fromEmail: prev.settings.email.senderEmail,
+      fromRole: actorCtx.actorRole,
+      to: input.recipients.slice(0, 100).map((r) => ({
+        name: r.name || r.email,
+        email: r.email,
+        role: 'Custom',
+        departmentCode: r.departmentCode,
+      })),
+      subject: input.subject.trim(),
+      body: input.bodyPreview.trim(),
+      snippet: buildMailSnippet(input.bodyPreview),
+      timestamp: stamp,
+      read: true,
+      starred: false,
+      category: 'Bulk Broadcast',
+      recipientCount: input.recipients.length,
+      deliveryMode: input.deliveryMode,
+      attachments: verifiedAttachments.length > 0 ? verifiedAttachments : undefined,
+    };
 
     const nextState: BuildXState = {
       ...prev,
-      events: remaining,
+      emailLogs: [entry, ...prev.emailLogs],
+      mailbox: [sentMailRecord, ...(prev.mailbox ?? [])],
       activities: pushActivity(
         prev,
         actorCtx.actor,
-        target.status === 'Draft' ? 'deleted event draft:' : 'deleted event:',
-        target.title,
+        `dispatched personalized batch email to ${input.recipients.length} recipients:`,
+        entry.subject,
       ),
       auditLogs: pushAuditLog(
         prev,
         {
           ...actorCtx,
-          action: 'Event Deleted',
-          departmentCode: target.departmentCode,
-          summary: `Deleted ${target.status === 'Draft' ? 'draft ' : ''}event "${target.title}" (${target.hostingClub})`,
-          affectedEntity: target.title,
+          action: 'Email Sent',
+          summary: input.auditSummary,
+          recipientsNotified: input.recipients.length,
+          affectedEntity: entry.subject,
         },
         stamp,
       ),
@@ -1754,11 +2087,4 @@ export async function deleteCampusEventOnServer(id: string): Promise<BuildXState
 
     return { db: { ...db, state: nextState }, result: nextState };
   });
-
-  if (orphanedBannerId) {
-    await deleteStoredEventBanner(orphanedBannerId);
-  }
-
-  return result;
 }
-

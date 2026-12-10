@@ -123,15 +123,57 @@ export function getDb(): DatabaseSync {
 
   fs.mkdirSync(path.dirname(loc.dbPath), { recursive: true });
   const { DatabaseSync } = loadSqliteModule();
-  const db = new DatabaseSync(loc.dbPath);
 
-  db.exec('PRAGMA journal_mode = WAL;');
-  db.exec('PRAGMA synchronous = NORMAL;');
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA busy_timeout = 5000;');
+  const openAndMigrate = (): DatabaseSync => {
+    const conn = new DatabaseSync(loc.dbPath);
+    try {
+      conn.exec('PRAGMA journal_mode = DELETE;');
+      conn.exec('PRAGMA synchronous = NORMAL;');
+      conn.exec('PRAGMA foreign_keys = ON;');
+      conn.exec('PRAGMA busy_timeout = 5000;');
+      if (loc.dbPath !== ':memory:') {
+        const checkRow = conn.prepare('PRAGMA quick_check;').get() as
+          | { quick_check?: string }
+          | undefined;
+        if (checkRow?.quick_check !== 'ok') {
+          throw new Error('database disk image is malformed');
+        }
+      }
+      runMigrations(conn);
+      seedInitialDataIfNeeded(conn);
+      return conn;
+    } catch (innerErr) {
+      try {
+        conn.close();
+      } catch {
+        // ignore close errors
+      }
+      throw innerErr;
+    }
+  };
 
-  runMigrations(db);
-  seedInitialDataIfNeeded(db);
+  let db: DatabaseSync;
+  try {
+    db = openAndMigrate();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : '';
+    if (
+      loc.dbPath !== ':memory:' &&
+      (msg.includes('malformed') ||
+        msg.includes('not a database') ||
+        msg.includes('corrupt'))
+    ) {
+      for (const suffix of ['', '-wal', '-shm', '-journal']) {
+        const target = `${loc.dbPath}${suffix}`;
+        if (fs.existsSync(target)) {
+          fs.rmSync(target, { force: true });
+        }
+      }
+      db = openAndMigrate();
+    } else {
+      throw err;
+    }
+  }
 
   globalForDb.__buildxSqlite = db;
   globalForDb.__buildxSqlitePath = loc.dbPath;
@@ -346,6 +388,353 @@ function runMigrations(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+
+  if (!applied.has(2)) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+
+      CREATE TABLE IF NOT EXISTS event_counters (
+        prefix TEXT PRIMARY KEY,
+        last_seq INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS events (
+        id TEXT PRIMARY KEY,
+        event_code TEXT UNIQUE NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        department_code TEXT,
+        eligible_departments_json TEXT NOT NULL,
+        association_name TEXT,
+        eligible_branches_json TEXT NOT NULL,
+        eligibility_mode TEXT NOT NULL,
+        eligibility_notes TEXT,
+        poster_url TEXT,
+        poster_file_name TEXT,
+        event_date TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL,
+        venue TEXT NOT NULL,
+        registration_open_date TEXT NOT NULL,
+        registration_close_date TEXT NOT NULL,
+        max_capacity INTEGER NOT NULL DEFAULT 100,
+        require_approval INTEGER NOT NULL DEFAULT 0,
+        organizer_name TEXT NOT NULL,
+        organizer_email TEXT NOT NULL,
+        contact_info TEXT NOT NULL,
+        instructions TEXT,
+        assigned_admin_ids_json TEXT NOT NULL,
+        assigned_admin_names_json TEXT NOT NULL,
+        certificate_eligibility_rule TEXT NOT NULL DEFAULT 'present_only',
+        default_certificate_template_id TEXT,
+        custom_fields_json TEXT NOT NULL,
+        reminder_config_json TEXT NOT NULL,
+        published_at TEXT,
+        cancelled_reason TEXT,
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_events_status ON events(status);
+      CREATE INDEX IF NOT EXISTS idx_events_date ON events(event_date);
+      CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
+
+      CREATE TABLE IF NOT EXISTS event_registrations (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        registration_ref TEXT UNIQUE NOT NULL,
+        student_id TEXT,
+        student_roll_number TEXT NOT NULL,
+        student_name TEXT NOT NULL,
+        student_email TEXT NOT NULL,
+        student_email_lower TEXT NOT NULL,
+        department_code TEXT NOT NULL,
+        academic_year INTEGER NOT NULL DEFAULT 1,
+        phone TEXT,
+        status TEXT NOT NULL,
+        attendance_status TEXT NOT NULL DEFAULT 'Unmarked',
+        attendance_marked_at TEXT,
+        attendance_marked_by_name TEXT,
+        qr_check_in_token TEXT UNIQUE NOT NULL,
+        certificate_category TEXT,
+        custom_answers_json TEXT,
+        registered_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE,
+        UNIQUE(event_id, student_email_lower)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_event_regs_event ON event_registrations(event_id, status);
+      CREATE INDEX IF NOT EXISTS idx_event_regs_roll ON event_registrations(student_roll_number);
+
+      CREATE TABLE IF NOT EXISTS event_tasks (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        assigned_admin_id TEXT,
+        assigned_admin_name TEXT,
+        assigned_admin_email TEXT,
+        priority TEXT NOT NULL,
+        start_date TEXT NOT NULL,
+        due_date TEXT NOT NULL,
+        status TEXT NOT NULL,
+        completion_notes TEXT,
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_event_tasks_event ON event_tasks(event_id, status);
+      CREATE INDEX IF NOT EXISTS idx_event_tasks_assignee ON event_tasks(assigned_admin_id);
+
+      CREATE TABLE IF NOT EXISTS event_task_activities (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        actor_name TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        action TEXT NOT NULL,
+        previous_value TEXT,
+        new_value TEXT,
+        note TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(task_id) REFERENCES event_tasks(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS event_activities (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        actor_name TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        action TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS certificate_templates (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        background_asset_id TEXT,
+        background_file_name TEXT,
+        background_mime_type TEXT,
+        background_preview_url TEXT,
+        width_pt INTEGER NOT NULL DEFAULT 842,
+        height_pt INTEGER NOT NULL DEFAULT 595,
+        elements_json TEXT NOT NULL,
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS cert_counters (
+        prefix TEXT PRIMARY KEY,
+        last_seq INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS certificates (
+        id TEXT PRIMARY KEY,
+        certificate_code TEXT UNIQUE NOT NULL,
+        event_id TEXT,
+        event_name TEXT NOT NULL,
+        event_date TEXT NOT NULL,
+        template_id TEXT NOT NULL,
+        template_name TEXT,
+        category TEXT NOT NULL,
+        custom_category_label TEXT,
+        registration_id TEXT,
+        recipient_name TEXT NOT NULL,
+        recipient_email TEXT NOT NULL,
+        recipient_email_lower TEXT NOT NULL,
+        roll_number TEXT NOT NULL,
+        department_code TEXT NOT NULL,
+        issuing_organization TEXT NOT NULL,
+        issue_date TEXT NOT NULL,
+        validity_status TEXT NOT NULL DEFAULT 'Valid',
+        revoked_at TEXT,
+        revoked_by_name TEXT,
+        revocation_reason TEXT,
+        distribution_status TEXT NOT NULL,
+        pdf_attachment_id TEXT,
+        verification_url TEXT NOT NULL,
+        custom_fields_json TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_certificates_event ON certificates(event_id);
+      CREATE INDEX IF NOT EXISTS idx_certificates_email ON certificates(recipient_email_lower);
+      CREATE INDEX IF NOT EXISTS idx_certificates_code ON certificates(certificate_code);
+
+      CREATE TABLE IF NOT EXISTS certificate_delivery_logs (
+        id TEXT PRIMARY KEY,
+        certificate_id TEXT NOT NULL,
+        certificate_code TEXT NOT NULL,
+        recipient_email TEXT NOT NULL,
+        delivery_mode TEXT NOT NULL,
+        status TEXT NOT NULL,
+        message TEXT NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        last_attempt_at TEXT NOT NULL,
+        FOREIGN KEY(certificate_id) REFERENCES certificates(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS import_mapping_presets (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        description TEXT,
+        mappings_json TEXT NOT NULL,
+        custom_fields_json TEXT NOT NULL,
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS import_jobs (
+        id TEXT PRIMARY KEY,
+        scope TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        worksheet_name TEXT NOT NULL,
+        total_rows INTEGER NOT NULL,
+        valid_rows INTEGER NOT NULL,
+        invalid_rows INTEGER NOT NULL,
+        duplicate_rows INTEGER NOT NULL,
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS import_job_rows (
+        id TEXT PRIMARY KEY,
+        job_id TEXT NOT NULL,
+        row_number INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        error_message TEXT,
+        payload_json TEXT NOT NULL,
+        FOREIGN KEY(job_id) REFERENCES import_jobs(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS email_dispatch_batches (
+        id TEXT PRIMARY KEY,
+        subject_template TEXT NOT NULL,
+        body_template TEXT NOT NULL,
+        audience_summary TEXT NOT NULL,
+        total_recipients INTEGER NOT NULL,
+        sent_count INTEGER NOT NULL DEFAULT 0,
+        failed_count INTEGER NOT NULL DEFAULT 0,
+        queued_count INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL,
+        delivery_mode TEXT NOT NULL,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS email_dispatch_items (
+        id TEXT PRIMARY KEY,
+        batch_id TEXT NOT NULL,
+        recipient_name TEXT NOT NULL,
+        recipient_email TEXT NOT NULL,
+        rendered_subject TEXT NOT NULL,
+        rendered_body TEXT NOT NULL,
+        status TEXT NOT NULL,
+        error_message TEXT,
+        retry_count INTEGER NOT NULL DEFAULT 0,
+        last_attempt_at TEXT,
+        FOREIGN KEY(batch_id) REFERENCES email_dispatch_batches(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_email_dispatch_items_batch ON email_dispatch_items(batch_id, status);
+
+      INSERT INTO schema_migrations (version, name, applied_at)
+      VALUES (2, 'events_certificates_and_import_engine', '${nowStamp()}');
+
+      COMMIT;
+    `);
+  }
+
+  if (!applied.has(3)) {
+    const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+    const hasPhoneCol = userCols.some((c) => c.name === 'phone');
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ${hasPhoneCol ? '' : 'ALTER TABLE users ADD COLUMN phone TEXT;'}
+      INSERT INTO schema_migrations (version, name, applied_at)
+      VALUES (3, 'mandatory_user_phone_numbers', '${nowStamp()}');
+      COMMIT;
+    `);
+  }
+
+  if (!applied.has(4)) {
+    const eventCols = db.prepare('PRAGMA table_info(events)').all() as Array<{ name: string }>;
+    const hasOrgIdCol = eventCols.some((c) => c.name === 'organization_id');
+    db.exec(`
+      BEGIN IMMEDIATE;
+
+      CREATE TABLE IF NOT EXISTS organizations (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL,
+        name TEXT UNIQUE NOT NULL,
+        tagline TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL,
+        department_scope TEXT NOT NULL,
+        faculty_advisor TEXT NOT NULL,
+        contact_email TEXT NOT NULL,
+        contact_phone TEXT NOT NULL,
+        location TEXT NOT NULL,
+        founded_year INTEGER NOT NULL,
+        banner_url TEXT,
+        banner_file_name TEXT,
+        status TEXT NOT NULL DEFAULT 'Active',
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS organization_members (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        hierarchy_tier TEXT NOT NULL,
+        role_title TEXT NOT NULL,
+        student_id TEXT,
+        department_code TEXT NOT NULL,
+        academic_year INTEGER,
+        bio TEXT,
+        joined_date TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Active',
+        FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+      );
+
+      ${hasOrgIdCol ? '' : 'ALTER TABLE events ADD COLUMN organization_id TEXT;'}
+
+      CREATE INDEX IF NOT EXISTS idx_org_members_org ON organization_members(organization_id, hierarchy_tier);
+      CREATE INDEX IF NOT EXISTS idx_events_org ON events(organization_id);
+
+      INSERT INTO schema_migrations (version, name, applied_at)
+      VALUES (4, 'organizations_and_member_hierarchy', '${nowStamp()}');
+
+      COMMIT;
+    `);
+  }
 }
 
 export function allocateNextTicketNumber(db: DatabaseSync): string {
@@ -360,6 +749,50 @@ export function allocateNextTicketNumber(db: DatabaseSync): string {
     db.prepare('INSERT INTO ticket_counters (prefix, last_seq) VALUES (?, ?)').run('BX-TKT', nextSeq);
   }
   return formatTicketNumber(nextSeq);
+}
+
+export function allocateNextEventCode(db: DatabaseSync): string {
+  const existing = db
+    .prepare('SELECT last_seq FROM event_counters WHERE prefix = ?')
+    .get('BX-EVT') as { last_seq: number } | undefined;
+
+  const nextSeq = existing ? existing.last_seq + 1 : 101;
+  if (existing) {
+    db.prepare('UPDATE event_counters SET last_seq = ? WHERE prefix = ?').run(nextSeq, 'BX-EVT');
+  } else {
+    db.prepare('INSERT INTO event_counters (prefix, last_seq) VALUES (?, ?)').run('BX-EVT', nextSeq);
+  }
+  return `BX-EVT-${String(nextSeq).padStart(4, '0')}`;
+}
+
+export function allocateNextRegistrationRef(db: DatabaseSync): string {
+  const existing = db
+    .prepare('SELECT last_seq FROM event_counters WHERE prefix = ?')
+    .get('BX-REG') as { last_seq: number } | undefined;
+
+  const nextSeq = existing ? existing.last_seq + 1 : 1001;
+  if (existing) {
+    db.prepare('UPDATE event_counters SET last_seq = ? WHERE prefix = ?').run(nextSeq, 'BX-REG');
+  } else {
+    db.prepare('INSERT INTO event_counters (prefix, last_seq) VALUES (?, ?)').run('BX-REG', nextSeq);
+  }
+  return `BX-REG-${String(nextSeq).padStart(5, '0')}`;
+}
+
+export function allocateNextCertificateCode(db: DatabaseSync): string {
+  const year = new Date().getFullYear();
+  const prefix = `BX-CERT-${year}`;
+  const existing = db
+    .prepare('SELECT last_seq FROM cert_counters WHERE prefix = ?')
+    .get(prefix) as { last_seq: number } | undefined;
+
+  const nextSeq = existing ? existing.last_seq + 1 : 1001;
+  if (existing) {
+    db.prepare('UPDATE cert_counters SET last_seq = ? WHERE prefix = ?').run(nextSeq, prefix);
+  } else {
+    db.prepare('INSERT INTO cert_counters (prefix, last_seq) VALUES (?, ?)').run(prefix, nextSeq);
+  }
+  return `${prefix}-${String(nextSeq).padStart(5, '0')}`;
 }
 
 function cloneInitialState(): BuildXState {
@@ -383,6 +816,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       role: 'super_admin',
       title: 'Chief Platform Administrator',
       departmentScopes: state.departments.map((d) => d.code),
+      phone: '+91 98450 10001',
       active: true,
       createdAt: '2026-08-01',
       ...makeDefaultAuth(),
@@ -395,6 +829,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: 'Senior Review Admin · AI & CS',
       departmentCode: 'CSM',
       departmentScopes: ['CSM', 'CSE', 'CSD'],
+      phone: '+91 98450 10002',
       active: true,
       createdAt: '2026-08-10',
       ...makeDefaultAuth(),
@@ -407,6 +842,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: 'Operations Admin · Civil & Mech',
       departmentCode: 'CIVIL',
       departmentScopes: ['CIVIL', 'MECH'],
+      phone: '+91 98450 10003',
       active: true,
       createdAt: '2026-08-12',
       ...makeDefaultAuth(),
@@ -419,6 +855,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: 'Technical Admin · Core Engineering',
       departmentCode: 'EEE',
       departmentScopes: ['EEE', 'ECE', 'MECH'],
+      phone: '+91 98450 10004',
       active: true,
       createdAt: '2026-08-14',
       ...makeDefaultAuth(),
@@ -431,6 +868,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: 'Security & Support Admin · IT & Cyber',
       departmentCode: 'IT',
       departmentScopes: ['IT', 'CSC'],
+      phone: '+91 98450 10005',
       active: true,
       createdAt: '2026-08-16',
       ...makeDefaultAuth(),
@@ -449,16 +887,17 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       email: pri.email.trim(),
       role: 'principal',
       title: `Principal · ${pri.institution}`,
+      phone: pri.phone,
       active: pri.active,
       createdAt: pri.joinedDate || stamp,
       ...makeDefaultAuth(),
     });
   }
 
-  for (const dept of state.departments) {
-    if (!dept.hodName || !dept.hodEmail) continue;
+  state.departments.forEach((dept, deptIdx) => {
+    if (!dept.hodName || !dept.hodEmail) return;
     const email = dept.hodEmail.trim().toLowerCase();
-    if (seenEmails.has(email)) continue;
+    if (seenEmails.has(email)) return;
     seenEmails.add(email);
     users.push({
       id: `usr-hod-${dept.code.toLowerCase()}`,
@@ -468,11 +907,12 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: `HOD · ${dept.code}`,
       departmentCode: dept.code,
       departmentScopes: [dept.code],
+      phone: `+91 98451 ${String(20100 + deptIdx * 111).slice(0, 5)}`,
       active: dept.status === 'Active',
       createdAt: '2026-08-05',
       ...makeDefaultAuth(),
     });
-  }
+  });
 
   for (const stu of state.students) {
     const email = stu.email.trim().toLowerCase();
@@ -486,6 +926,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: `Student · ${stu.departmentCode}`,
       departmentCode: stu.departmentCode,
       studentId: stu.studentId,
+      phone: stu.phone,
       active: stu.status !== 'Suspended',
       createdAt: stu.joinedDate || stamp,
       ...makeDefaultAuth(),
@@ -501,8 +942,13 @@ export function syncSeedUsersIntoDb(db: DatabaseSync, state: BuildXState): void 
   const insertStmt = db.prepare(`
     INSERT OR IGNORE INTO users (
       id, name, email, role, title, department_code, department_scopes_json,
-      student_id, active, password_hash, password_salt, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      student_id, phone, active, password_hash, password_salt, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const backfillPhoneStmt = db.prepare(`
+    UPDATE users
+    SET phone = ?, updated_at = ?
+    WHERE id = ? AND (phone IS NULL OR trim(phone) = '')
   `);
 
   for (const u of users) {
@@ -515,12 +961,16 @@ export function syncSeedUsersIntoDb(db: DatabaseSync, state: BuildXState): void 
       u.departmentCode ?? null,
       u.departmentScopes ? JSON.stringify(u.departmentScopes) : null,
       u.studentId ?? null,
+      u.phone ?? null,
       u.active ? 1 : 0,
       u.passwordHash ?? null,
       u.passwordSalt ?? null,
       u.createdAt,
       stamp,
     );
+    if (u.phone) {
+      backfillPhoneStmt.run(u.phone, stamp, u.id);
+    }
   }
 }
 
@@ -625,11 +1075,19 @@ function seedInitialDataIfNeeded(db: DatabaseSync): void {
     ).run('buildx_state', JSON.stringify(state), nowStamp());
   } else {
     const parsed = JSON.parse(existingKv.value_json) as BuildXState;
+    const seedPhoneById = new Map(INITIAL_BUILDX_STATE.students.map((s) => [s.id, s.phone]));
     state = {
       ...cloneInitialState(),
       ...parsed,
       roles: INITIAL_BUILDX_STATE.roles,
     };
+    state.students = state.students.map((s, idx) => ({
+      ...s,
+      phone:
+        s.phone && s.phone.trim()
+          ? s.phone.trim()
+          : seedPhoneById.get(s.id) ?? `+91 98200 ${String(30100 + idx * 13).slice(0, 5)}`,
+    }));
     db.prepare('UPDATE app_state_kv SET value_json = ? WHERE key = ?').run(
       JSON.stringify(state),
       'buildx_state',
@@ -652,6 +1110,32 @@ function seedInitialDataIfNeeded(db: DatabaseSync): void {
     seedInitialTickets(db, state);
     db.prepare('INSERT INTO app_state_kv (key, value_json, updated_at) VALUES (?, ?, ?)').run(
       'tickets_seeded_v1',
+      JSON.stringify({ seededAt: nowStamp() }),
+      nowStamp(),
+    );
+  }
+
+  const eventsSeeded = db
+    .prepare('SELECT value_json FROM app_state_kv WHERE key = ?')
+    .get('events_seeded_v2') as { value_json: string } | undefined;
+
+  if (!eventsSeeded) {
+    seedInitialEventsAndCertificates(db, state);
+    db.prepare('INSERT INTO app_state_kv (key, value_json, updated_at) VALUES (?, ?, ?)').run(
+      'events_seeded_v2',
+      JSON.stringify({ seededAt: nowStamp() }),
+      nowStamp(),
+    );
+  }
+
+  const orgsSeeded = db
+    .prepare('SELECT value_json FROM app_state_kv WHERE key = ?')
+    .get('organizations_seeded_v1') as { value_json: string } | undefined;
+
+  if (!orgsSeeded) {
+    seedInitialOrganizations(db, state);
+    db.prepare('INSERT INTO app_state_kv (key, value_json, updated_at) VALUES (?, ?, ?)').run(
+      'organizations_seeded_v1',
       JSON.stringify({ seededAt: nowStamp() }),
       nowStamp(),
     );
@@ -1320,4 +1804,1316 @@ export function seedInitialTickets(db: DatabaseSync, state: BuildXState): void {
     });
   }
 }
+
+export function seedInitialEventsAndCertificates(db: DatabaseSync, state: BuildXState): void {
+  const existingCountRow = db
+    .prepare('SELECT COUNT(*) AS cnt FROM events')
+    .get() as { cnt: number };
+  if (existingCountRow.cnt > 0) return;
+
+  const stamp = nowStamp();
+
+  const defaultTemplates = [
+    {
+      id: 'tpl-cert-classic-blue',
+      name: 'BuildX Institutional Gold & Blue',
+      description: 'Official landscape certificate with Build-X header mark, signature block, and QR verification badge.',
+      elements: [
+        {
+          id: 'el-logo',
+          type: 'logo',
+          label: 'Institution Logo',
+          content: 'BUILD-X INSTITUTIONAL CONSOLE',
+          xPercent: 50,
+          yPercent: 12,
+          widthPercent: 40,
+          heightPercent: 8,
+          fontFamily: 'Helvetica',
+          fontSize: 13,
+          fontWeight: 'bold',
+          color: '#1a73e8',
+          align: 'center',
+        },
+        {
+          id: 'el-heading',
+          type: 'text',
+          label: 'Certificate Title',
+          content: 'CERTIFICATE OF ACHIEVEMENT',
+          xPercent: 50,
+          yPercent: 24,
+          widthPercent: 80,
+          heightPercent: 10,
+          fontFamily: 'Times',
+          fontSize: 30,
+          fontWeight: 'bold',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-type',
+          type: 'placeholder',
+          label: 'Certificate Type',
+          content: '{{certificate_type}}',
+          xPercent: 50,
+          yPercent: 33,
+          widthPercent: 70,
+          heightPercent: 6,
+          fontFamily: 'Helvetica',
+          fontSize: 14,
+          fontWeight: 'bold',
+          color: '#1d4ed8',
+          align: 'center',
+        },
+        {
+          id: 'el-subtitle',
+          type: 'text',
+          label: 'Presentation Line',
+          content: 'THIS IS PROUDLY PRESENTED TO',
+          xPercent: 50,
+          yPercent: 41,
+          widthPercent: 70,
+          heightPercent: 5,
+          fontFamily: 'Helvetica',
+          fontSize: 11,
+          fontWeight: 'normal',
+          color: '#475569',
+          align: 'center',
+        },
+        {
+          id: 'el-name',
+          type: 'placeholder',
+          label: 'Student Name',
+          content: '{{student_name}}',
+          xPercent: 50,
+          yPercent: 49,
+          widthPercent: 80,
+          heightPercent: 10,
+          fontFamily: 'Times',
+          fontSize: 28,
+          fontWeight: 'bold',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-meta',
+          type: 'placeholder',
+          label: 'Roll & Department',
+          content: 'Roll No: {{roll_number}}  |  Department: {{department}}',
+          xPercent: 50,
+          yPercent: 58,
+          widthPercent: 75,
+          heightPercent: 6,
+          fontFamily: 'Helvetica',
+          fontSize: 12,
+          fontWeight: 'normal',
+          color: '#334155',
+          align: 'center',
+        },
+        {
+          id: 'el-event',
+          type: 'placeholder',
+          label: 'Event Citation',
+          content: 'For active contribution in {{event_name}} held on {{event_date}}.',
+          xPercent: 50,
+          yPercent: 67,
+          widthPercent: 82,
+          heightPercent: 8,
+          fontFamily: 'Helvetica',
+          fontSize: 13,
+          fontWeight: 'normal',
+          color: '#1e293b',
+          align: 'center',
+        },
+        {
+          id: 'el-sig',
+          type: 'signature',
+          label: 'Authorized Signatory',
+          content: 'Dr. Raghavendra · Principal, BuildX Campus',
+          xPercent: 26,
+          yPercent: 83,
+          widthPercent: 32,
+          heightPercent: 10,
+          fontFamily: 'Helvetica',
+          fontSize: 11,
+          fontWeight: 'bold',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-qr',
+          type: 'qr',
+          label: 'Verification QR Code',
+          content: '{{certificate_id}}',
+          xPercent: 79,
+          yPercent: 81,
+          widthPercent: 14,
+          heightPercent: 16,
+          fontFamily: 'Courier',
+          fontSize: 9,
+          fontWeight: 'normal',
+          color: '#0f172a',
+          align: 'center',
+        },
+      ],
+    },
+    {
+      id: 'tpl-cert-workshop-clean',
+      name: 'BuildX Modern Workshop Badge',
+      description: 'Clean technical seminar & workshop completion certificate template.',
+      elements: [
+        {
+          id: 'el-w-logo',
+          type: 'logo',
+          label: 'Header Branding',
+          content: 'BUILD-X TECHNICAL COUNCIL',
+          xPercent: 50,
+          yPercent: 13,
+          widthPercent: 50,
+          heightPercent: 7,
+          fontFamily: 'Helvetica',
+          fontSize: 13,
+          fontWeight: 'bold',
+          color: '#1a73e8',
+          align: 'center',
+        },
+        {
+          id: 'el-w-title',
+          type: 'text',
+          label: 'Title',
+          content: 'CERTIFICATE OF COMPLETION',
+          xPercent: 50,
+          yPercent: 25,
+          widthPercent: 80,
+          heightPercent: 9,
+          fontFamily: 'Helvetica',
+          fontSize: 26,
+          fontWeight: 'bold',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-w-name',
+          type: 'placeholder',
+          label: 'Student Name',
+          content: '{{student_name}}',
+          xPercent: 50,
+          yPercent: 45,
+          widthPercent: 78,
+          heightPercent: 9,
+          fontFamily: 'Helvetica',
+          fontSize: 26,
+          fontWeight: 'bold',
+          color: '#1d4ed8',
+          align: 'center',
+        },
+        {
+          id: 'el-w-details',
+          type: 'placeholder',
+          label: 'Student Details',
+          content: '{{roll_number}} · {{department}} · {{email}}',
+          xPercent: 50,
+          yPercent: 55,
+          widthPercent: 80,
+          heightPercent: 6,
+          fontFamily: 'Helvetica',
+          fontSize: 11,
+          fontWeight: 'normal',
+          color: '#475569',
+          align: 'center',
+        },
+        {
+          id: 'el-w-body',
+          type: 'placeholder',
+          label: 'Event Details',
+          content: 'Successfully earned {{certificate_type}} for {{event_name}} ({{event_date}}).',
+          xPercent: 50,
+          yPercent: 65,
+          widthPercent: 82,
+          heightPercent: 8,
+          fontFamily: 'Helvetica',
+          fontSize: 13,
+          fontWeight: 'normal',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-w-sig',
+          type: 'signature',
+          label: 'Organizer Signature',
+          content: 'Surya · Platform Administrator, BuildX',
+          xPercent: 28,
+          yPercent: 83,
+          widthPercent: 32,
+          heightPercent: 10,
+          fontFamily: 'Helvetica',
+          fontSize: 11,
+          fontWeight: 'bold',
+          color: '#0f172a',
+          align: 'center',
+        },
+        {
+          id: 'el-w-qr',
+          type: 'qr',
+          label: 'Verification QR',
+          content: '{{certificate_id}}',
+          xPercent: 78,
+          yPercent: 81,
+          widthPercent: 14,
+          heightPercent: 16,
+          fontFamily: 'Courier',
+          fontSize: 9,
+          fontWeight: 'normal',
+          color: '#0f172a',
+          align: 'center',
+        },
+      ],
+    },
+  ];
+
+  const insertTpl = db.prepare(`
+    INSERT INTO certificate_templates (
+      id, name, description, background_asset_id, background_file_name,
+      background_mime_type, background_preview_url, width_pt, height_pt,
+      elements_json, created_by_id, created_by_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const tpl of defaultTemplates) {
+    insertTpl.run(
+      tpl.id,
+      tpl.name,
+      tpl.description,
+      null,
+      null,
+      null,
+      null,
+      842,
+      595,
+      JSON.stringify(tpl.elements),
+      'usr-super-1',
+      'Surya',
+      stamp,
+      stamp,
+    );
+  }
+
+  const seedEvents = [
+    {
+      id: 'evt-1',
+      eventCode: 'BX-EVT-0098',
+      name: 'BuildX Winter Innovation Hackathon 2026',
+      description: 'Annual 36-hour campus-wide engineering & AI hackathon bringing student builders together to prototype smart campus and healthcare solutions.',
+      category: 'Hackathons',
+      eventType: 'College-Level',
+      status: 'Published',
+      departmentCode: null,
+      eligibleDepartments: state.departments.map((d) => d.code),
+      associationName: 'BuildX Innovation Council',
+      eligibleBranches: [],
+      eligibilityMode: 'all',
+      eligibilityNotes: 'Open to all active undergraduate BuildX students across all departments.',
+      posterUrl: '/assets/project_thumbnail_ai.png',
+      posterFileName: 'project_thumbnail_ai.png',
+      eventDate: '2026-12-22',
+      startTime: '09:00',
+      endTime: '18:00',
+      venue: 'Innovation Hub Auditorium & Labs',
+      registrationOpenDate: '2026-12-01',
+      registrationCloseDate: '2026-12-20',
+      maxCapacity: 250,
+      requireApproval: false,
+      organizerName: 'Ananya',
+      organizerEmail: 'ananya@buildx.edu',
+      contactInfo: 'events@buildx.edu · +91 80 2662 4110',
+      instructions: 'Carry your student ID card and laptop. Teams of 2 to 4 members.',
+      assignedAdminIds: ['usr-adm-1', 'usr-adm-3'],
+      assignedAdminNames: ['Ananya', 'Rakesh'],
+      certificateEligibilityRule: 'present_only',
+      defaultCertificateTemplateId: 'tpl-cert-classic-blue',
+      customFields: [
+        { id: 'cf-team', label: 'Team Name', required: false, placeholder: 'Optional squad name' },
+        { id: 'cf-track', label: 'Problem Track', required: true, placeholder: 'AI / IoT / FinTech' },
+      ],
+      reminderConfig: { hours24: true, hours2: true, onRegistrationOpen: true },
+      publishedAt: '2026-12-01 10:00',
+      createdAt: '2026-11-30 14:00',
+      updatedAt: '2026-12-02 09:30',
+    },
+    {
+      id: 'evt-2',
+      eventCode: 'BX-EVT-0099',
+      name: 'Smart Grid & Embedded Systems Hands-on Workshop',
+      description: 'Intensive one-day hardware prototyping workshop covering ESP32 telemetry, CT sensor calibration, and MQTT cloud pipelines.',
+      category: 'Workshops',
+      eventType: 'Branch-Level',
+      status: 'Published',
+      departmentCode: 'EEE',
+      eligibleDepartments: ['EEE', 'ECE', 'CSM'],
+      associationName: 'IEEE Student Branch',
+      eligibleBranches: ['EEE', 'ECE'],
+      eligibilityMode: 'departments',
+      eligibilityNotes: 'Designed for EEE, ECE, and CSM students working on embedded IoT capstones.',
+      posterUrl: '/assets/project_thumbnail_drone.png',
+      posterFileName: 'project_thumbnail_drone.png',
+      eventDate: '2026-12-18',
+      startTime: '10:00',
+      endTime: '16:30',
+      venue: 'Power Systems Lab, Floor 2',
+      registrationOpenDate: '2026-12-02',
+      registrationCloseDate: '2026-12-16',
+      maxCapacity: 80,
+      requireApproval: true,
+      organizerName: 'Rakesh',
+      organizerEmail: 'rakesh@buildx.edu',
+      contactInfo: 'rakesh@buildx.edu · Ext. 402',
+      instructions: 'Install Arduino IDE / PlatformIO before attending.',
+      assignedAdminIds: ['usr-adm-3'],
+      assignedAdminNames: ['Rakesh'],
+      certificateEligibilityRule: 'present_only',
+      defaultCertificateTemplateId: 'tpl-cert-workshop-clean',
+      customFields: [],
+      reminderConfig: { hours24: true, hours2: false, onRegistrationOpen: true },
+      publishedAt: '2026-12-02 11:00',
+      createdAt: '2026-12-01 15:00',
+      updatedAt: '2026-12-02 11:00',
+    },
+    {
+      id: 'evt-3',
+      eventCode: 'BX-EVT-0100',
+      name: 'National Cybersecurity & Kernel Telemetry Conclave',
+      description: 'Completed institutional symposium covering eBPF observability, zero-trust network architecture, and threat hunting.',
+      category: 'Seminars',
+      eventType: 'Association-Level',
+      status: 'Completed',
+      departmentCode: 'CSC',
+      eligibleDepartments: ['CSC', 'CSE', 'IT', 'CSD', 'CSM'],
+      associationName: 'BuildX Cyber Defense Guild',
+      eligibleBranches: ['CSC', 'CSE', 'IT'],
+      eligibilityMode: 'departments',
+      eligibilityNotes: 'Attendance-verified participants are eligible for e-certificates.',
+      posterUrl: '/assets/project_thumbnail_cybersecurity.png',
+      posterFileName: 'project_thumbnail_cybersecurity.png',
+      eventDate: '2026-11-28',
+      startTime: '09:30',
+      endTime: '16:00',
+      venue: 'Turing Block Seminar Hall',
+      registrationOpenDate: '2026-11-10',
+      registrationCloseDate: '2026-11-26',
+      maxCapacity: 150,
+      requireApproval: false,
+      organizerName: 'Ananya',
+      organizerEmail: 'ananya@buildx.edu',
+      contactInfo: 'cyber@buildx.edu',
+      instructions: 'Formal session completed. Certificates ready for distribution.',
+      assignedAdminIds: ['usr-adm-1'],
+      assignedAdminNames: ['Ananya'],
+      certificateEligibilityRule: 'present_only',
+      defaultCertificateTemplateId: 'tpl-cert-classic-blue',
+      customFields: [],
+      reminderConfig: { hours24: true, hours2: false, onRegistrationOpen: true },
+      publishedAt: '2026-11-10 09:00',
+      createdAt: '2026-11-08 11:00',
+      updatedAt: '2026-11-29 10:00',
+    },
+  ];
+
+  const insertEvent = db.prepare(`
+    INSERT INTO events (
+      id, event_code, name, description, category, event_type, status,
+      department_code, eligible_departments_json, association_name,
+      eligible_branches_json, eligibility_mode, eligibility_notes,
+      poster_url, poster_file_name, event_date, start_time, end_time, venue,
+      registration_open_date, registration_close_date, max_capacity, require_approval,
+      organizer_name, organizer_email, contact_info, instructions,
+      assigned_admin_ids_json, assigned_admin_names_json,
+      certificate_eligibility_rule, default_certificate_template_id,
+      custom_fields_json, reminder_config_json, published_at, cancelled_reason,
+      created_by_id, created_by_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const insertEventActivity = db.prepare(`
+    INSERT INTO event_activities (id, event_id, actor_name, actor_role, action, summary, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const ev of seedEvents) {
+    insertEvent.run(
+      ev.id,
+      ev.eventCode,
+      ev.name,
+      ev.description,
+      ev.category,
+      ev.eventType,
+      ev.status,
+      ev.departmentCode,
+      JSON.stringify(ev.eligibleDepartments),
+      ev.associationName,
+      JSON.stringify(ev.eligibleBranches),
+      ev.eligibilityMode,
+      ev.eligibilityNotes,
+      ev.posterUrl,
+      ev.posterFileName,
+      ev.eventDate,
+      ev.startTime,
+      ev.endTime,
+      ev.venue,
+      ev.registrationOpenDate,
+      ev.registrationCloseDate,
+      ev.maxCapacity,
+      ev.requireApproval ? 1 : 0,
+      ev.organizerName,
+      ev.organizerEmail,
+      ev.contactInfo,
+      ev.instructions,
+      JSON.stringify(ev.assignedAdminIds),
+      JSON.stringify(ev.assignedAdminNames),
+      ev.certificateEligibilityRule,
+      ev.defaultCertificateTemplateId,
+      JSON.stringify(ev.customFields),
+      JSON.stringify(ev.reminderConfig),
+      ev.publishedAt,
+      null,
+      'usr-super-1',
+      'Surya',
+      ev.createdAt,
+      ev.updatedAt,
+    );
+
+    insertEventActivity.run(
+      `evact-${ev.id}-1`,
+      ev.id,
+      'Surya',
+      'Super Admin',
+      'Event Created',
+      `Created ${ev.eventType} "${ev.name}" (${ev.eventCode}).`,
+      ev.createdAt,
+    );
+    if (ev.publishedAt) {
+      insertEventActivity.run(
+        `evact-${ev.id}-2`,
+        ev.id,
+        'Surya',
+        'Super Admin',
+        'Event Published',
+        `Published event "${ev.name}" to eligible audience.`,
+        ev.publishedAt,
+      );
+    }
+  }
+
+  db.prepare('INSERT OR REPLACE INTO event_counters (prefix, last_seq) VALUES (?, ?)').run('BX-EVT', 100);
+
+  // Seed registrations using real students from state.students
+  const insertReg = db.prepare(`
+    INSERT INTO event_registrations (
+      id, event_id, registration_ref, student_id, student_roll_number,
+      student_name, student_email, student_email_lower, department_code,
+      academic_year, phone, status, attendance_status, attendance_marked_at,
+      attendance_marked_by_name, qr_check_in_token, certificate_category,
+      custom_answers_json, registered_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const sampleStudents = state.students.slice(0, 8);
+  let regSeq = 1001;
+  sampleStudents.forEach((stu, idx) => {
+    // Register first 5 in Completed evt-3 (4 Present, 1 Absent)
+    if (idx < 5) {
+      const ref = `BX-REG-${String(regSeq++).padStart(5, '0')}`;
+      const isPresent = idx < 4;
+      insertReg.run(
+        `reg-seed-3-${idx + 1}`,
+        'evt-3',
+        ref,
+        stu.id,
+        stu.studentId,
+        stu.name,
+        stu.email,
+        stu.email.toLowerCase(),
+        stu.departmentCode,
+        stu.year,
+        stu.phone ?? null,
+        'Confirmed',
+        isPresent ? 'Present' : 'Absent',
+        '2026-11-28 09:45',
+        'Ananya',
+        `qr-evt3-${stu.studentId.toLowerCase()}`,
+        idx === 0 ? 'Winner Certificate' : 'Participation Certificate',
+        null,
+        '2026-11-14 10:15',
+        '2026-11-28 09:45',
+      );
+    }
+    // Register 6 students in evt-1 Hackathon
+    if (idx < 6) {
+      const ref = `BX-REG-${String(regSeq++).padStart(5, '0')}`;
+      insertReg.run(
+        `reg-seed-1-${idx + 1}`,
+        'evt-1',
+        ref,
+        stu.id,
+        stu.studentId,
+        stu.name,
+        stu.email,
+        stu.email.toLowerCase(),
+        stu.departmentCode,
+        stu.year,
+        stu.phone ?? null,
+        'Confirmed',
+        'Unmarked',
+        null,
+        null,
+        `qr-evt1-${stu.studentId.toLowerCase()}`,
+        'Participation Certificate',
+        JSON.stringify({ 'Problem Track': idx % 2 === 0 ? 'AI & Campus' : 'Smart IoT' }),
+        '2026-12-03 11:20',
+        '2026-12-03 11:20',
+      );
+    }
+  });
+  db.prepare('INSERT OR REPLACE INTO event_counters (prefix, last_seq) VALUES (?, ?)').run('BX-REG', regSeq - 1);
+
+  // Seed sample tasks for Team & Tasks
+  const insertTask = db.prepare(`
+    INSERT INTO event_tasks (
+      id, event_id, title, description, assigned_admin_id, assigned_admin_name,
+      assigned_admin_email, priority, start_date, due_date, status,
+      completion_notes, created_by_id, created_by_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  insertTask.run(
+    'tsk-1',
+    'evt-1',
+    'Finalize Hackathon Jury Panel & Problem Statements',
+    'Confirm external industry mentors and publish evaluation rubrics for AI & IoT tracks.',
+    'usr-adm-1',
+    'Ananya',
+    'ananya@buildx.edu',
+    'High',
+    '2026-12-02',
+    '2026-12-16',
+    'In Progress',
+    '3 of 5 mentors confirmed.',
+    'usr-super-1',
+    'Surya',
+    '2026-12-02 10:00',
+    '2026-12-05 14:00',
+  );
+  insertTask.run(
+    'tsk-2',
+    'evt-2',
+    'Prepare ESP32 Sensor Kits & Lab Benches',
+    'Test 40 sensor kits and verify Wi-Fi credentials in Power Systems Lab Floor 2.',
+    'usr-adm-3',
+    'Rakesh',
+    'rakesh@buildx.edu',
+    'Normal',
+    '2026-12-03',
+    '2026-12-15',
+    'Assigned',
+    null,
+    'usr-super-1',
+    'Surya',
+    '2026-12-03 09:30',
+    '2026-12-03 09:30',
+  );
+  insertTask.run(
+    'tsk-3',
+    'evt-3',
+    'Verify Attendance & Issue Conclave Certificates',
+    'Generate e-certificates for Present participants and trigger distribution.',
+    'usr-adm-1',
+    'Ananya',
+    'ananya@buildx.edu',
+    'Normal',
+    '2026-11-28',
+    '2026-12-02',
+    'Completed',
+    'Attendance finalized cleanly on Nov 28.',
+    'usr-super-1',
+    'Surya',
+    '2026-11-28 17:00',
+    '2026-11-29 12:00',
+  );
+
+  // Seed default Import Mapping Presets
+  const insertPreset = db.prepare(`
+    INSERT INTO import_mapping_presets (
+      id, name, scope, description, mappings_json, custom_fields_json,
+      created_by_id, created_by_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const seedPresets = [
+    {
+      id: 'imp-preset-student',
+      name: 'Student Contact Format',
+      scope: 'shared',
+      description: 'Standard student directory export with Name, Email, Roll Number, Department, Phone.',
+      mappings: [
+        { sourceColumnIndex: 0, sourceHeader: 'Student Name', destinationKey: 'name', destinationLabel: 'Student Name', order: 0 },
+        { sourceColumnIndex: 1, sourceHeader: 'Email', destinationKey: 'email', destinationLabel: 'Recipient Email', order: 1 },
+        { sourceColumnIndex: 2, sourceHeader: 'Roll Number', destinationKey: 'roll_number', destinationLabel: 'Roll Number', order: 2 },
+        { sourceColumnIndex: 3, sourceHeader: 'Department', destinationKey: 'department', destinationLabel: 'Department', order: 3 },
+        { sourceColumnIndex: 4, sourceHeader: 'Phone', destinationKey: 'phone', destinationLabel: 'Phone Number', order: 4 },
+      ],
+    },
+    {
+      id: 'imp-preset-faculty',
+      name: 'Faculty Contact Format',
+      scope: 'bulk_email',
+      description: 'Faculty & HOD outreach spreadsheet mapping.',
+      mappings: [
+        { sourceColumnIndex: 0, sourceHeader: 'Faculty Name', destinationKey: 'name', destinationLabel: 'Full Name', order: 0 },
+        { sourceColumnIndex: 1, sourceHeader: 'Mail ID', destinationKey: 'email', destinationLabel: 'Recipient Email', order: 1 },
+        { sourceColumnIndex: 2, sourceHeader: 'Department', destinationKey: 'department', destinationLabel: 'Department', order: 2 },
+        { sourceColumnIndex: 3, sourceHeader: 'Contact Number', destinationKey: 'phone', destinationLabel: 'Phone Number', order: 3 },
+      ],
+    },
+    {
+      id: 'imp-preset-event-part',
+      name: 'Event Participants Format',
+      scope: 'shared',
+      description: 'External or cross-campus event participant roster.',
+      mappings: [
+        { sourceColumnIndex: 0, sourceHeader: 'Full Name', destinationKey: 'name', destinationLabel: 'Student Name', order: 0 },
+        { sourceColumnIndex: 1, sourceHeader: 'Email Address', destinationKey: 'email', destinationLabel: 'Recipient Email', order: 1 },
+        { sourceColumnIndex: 2, sourceHeader: 'Roll No', destinationKey: 'roll_number', destinationLabel: 'Roll Number', order: 2 },
+        { sourceColumnIndex: 3, sourceHeader: 'Department', destinationKey: 'department', destinationLabel: 'Department', order: 3 },
+      ],
+    },
+    {
+      id: 'imp-preset-guest',
+      name: 'External Guest Format',
+      scope: 'bulk_email',
+      description: 'Industry mentors, judges, and guest speakers.',
+      mappings: [
+        { sourceColumnIndex: 0, sourceHeader: 'Name', destinationKey: 'name', destinationLabel: 'Full Name', order: 0 },
+        { sourceColumnIndex: 1, sourceHeader: 'Email', destinationKey: 'email', destinationLabel: 'Recipient Email', order: 1 },
+        { sourceColumnIndex: 2, sourceHeader: 'Phone', destinationKey: 'phone', destinationLabel: 'Phone Number', order: 2 },
+      ],
+    },
+    {
+      id: 'imp-preset-cert',
+      name: 'Certificate Data Format',
+      scope: 'certificates',
+      description: 'Participant list for bulk PDF certificate generation with custom category.',
+      mappings: [
+        { sourceColumnIndex: 0, sourceHeader: 'Student Name', destinationKey: 'name', destinationLabel: 'Student Name', order: 0 },
+        { sourceColumnIndex: 1, sourceHeader: 'Email', destinationKey: 'email', destinationLabel: 'Recipient Email', order: 1 },
+        { sourceColumnIndex: 2, sourceHeader: 'Roll Number', destinationKey: 'roll_number', destinationLabel: 'Roll Number', order: 2 },
+        { sourceColumnIndex: 3, sourceHeader: 'Department', destinationKey: 'department', destinationLabel: 'Department', order: 3 },
+        { sourceColumnIndex: 4, sourceHeader: 'Category', destinationKey: 'certificate_category', destinationLabel: 'Certificate Category', order: 4 },
+      ],
+    },
+  ];
+
+  for (const p of seedPresets) {
+    insertPreset.run(
+      p.id,
+      p.name,
+      p.scope,
+      p.description,
+      JSON.stringify(p.mappings),
+      JSON.stringify([]),
+      'usr-super-1',
+      'Surya',
+      stamp,
+      stamp,
+    );
+  }
+}
+
+export function seedInitialOrganizations(db: DatabaseSync, state: BuildXState): void {
+  const existingOrgCount = db
+    .prepare('SELECT COUNT(*) AS cnt FROM organizations')
+    .get() as { cnt: number };
+  if (existingOrgCount.cnt > 0) return;
+
+  const stamp = nowStamp();
+  const orgs = [
+    {
+      id: 'org-gdg',
+      code: 'GDG',
+      name: 'Google Developer Groups',
+      tagline: 'Peer-led Android, Flutter, TensorFlow, Cloud & Gemini AI engineering community.',
+      description:
+        'Google Developer Groups (GDG BuildX) empowers student builders to explore Google Cloud, Firebase, Kotlin/Android, Flutter, and generative AI through hands-on DevFests, study jams, and open-source sprints.',
+      category: 'Developer Community',
+      departmentScope: 'All Engineering Branches',
+      facultyAdvisor: 'Dr. Harishankar',
+      contactEmail: 'gdg@buildx.edu',
+      contactPhone: '+91 98450 21101',
+      location: 'Innovation Hub, Studio 204',
+      foundedYear: 2021,
+      bannerUrl: '/assets/project_thumbnail_ai.png',
+      bannerFileName: 'project_thumbnail_ai.png',
+      status: 'Active',
+    },
+    {
+      id: 'org-mlsc',
+      code: 'MLSC',
+      name: 'Microsoft Learn Student Club',
+      tagline: 'Full-stack TypeScript, Azure Cloud-Native, and Applied AI student chapter.',
+      description:
+        'Microsoft Learn Student Club (MLSC) fosters deep technical mastery across Microsoft Azure, TypeScript, .NET, GitHub Copilot workflows, and scalable cloud-native software architecture through peer mentorship.',
+      category: 'Cloud & AI Community',
+      departmentScope: 'CSE, CSM, CSD & IT',
+      facultyAdvisor: 'Dr. Venkata',
+      contactEmail: 'mlsc@buildx.edu',
+      contactPhone: '+91 98450 21102',
+      location: 'Turing Block, Lab 302',
+      foundedYear: 2022,
+      bannerUrl: '/assets/coding_laptop_with_code_badge.png',
+      bannerFileName: 'coding_laptop_with_code_badge.png',
+      status: 'Active',
+    },
+    {
+      id: 'org-aws',
+      code: 'AWS',
+      name: 'AWS Cloud Club',
+      tagline: 'Cloud architecture, serverless automation, Kubernetes, and DevOps labs.',
+      description:
+        'AWS Cloud Club guides student engineers through distributed systems, Infrastructure-as-Code with AWS CDK, serverless microservices, EKS container orchestration, and cloud certification readiness.',
+      category: 'Cloud & DevOps',
+      departmentScope: 'All Engineering Branches',
+      facultyAdvisor: 'Dr. Siddharth',
+      contactEmail: 'awsclub@buildx.edu',
+      contactPhone: '+91 98450 21103',
+      location: 'Innovation Hub, Cloud Pod 305',
+      foundedYear: 2023,
+      bannerUrl: '/assets/project_thumbnail_drone.png',
+      bannerFileName: 'project_thumbnail_drone.png',
+      status: 'Recruiting',
+    },
+    {
+      id: 'org-gfg',
+      code: 'GFG',
+      name: 'GeeksforGeeks Campus Club',
+      tagline: 'Data structures, algorithmic problem solving, and technical interview mastery.',
+      description:
+        'GeeksforGeeks Campus Club hosts weekly competitive programming contests, system design workshops, and peer placement prep bootcamps across every semester.',
+      category: 'Competitive Coding',
+      departmentScope: 'CSE, CSM, CSD, IT & ECE',
+      facultyAdvisor: 'Dr. Prakash',
+      contactEmail: 'gfg@buildx.edu',
+      contactPhone: '+91 98450 21104',
+      location: 'Turing Block, Room 108',
+      foundedYear: 2020,
+      bannerUrl: '/assets/students_group_hero.png',
+      bannerFileName: 'students_group_hero.png',
+      status: 'Active',
+    },
+    {
+      id: 'org-github',
+      code: 'GCE',
+      name: 'GitHub Campus Experts Club',
+      tagline: 'Open-source maintainership, CI/CD security, and collaborative Git engineering.',
+      description:
+        'GitHub Campus Experts Club builds an open-source culture on campus with maintainer sprints, GitHub Actions workshops, security advisories, and contributor mentorship.',
+      category: 'Open Source',
+      departmentScope: 'All Engineering Branches',
+      facultyAdvisor: 'Dr. Naveen',
+      contactEmail: 'githubexperts@buildx.edu',
+      contactPhone: '+91 98450 21105',
+      location: 'Turing Block, OSS Studio 401',
+      foundedYear: 2022,
+      bannerUrl: '/assets/project_thumbnail_cybersecurity.png',
+      bannerFileName: 'project_thumbnail_cybersecurity.png',
+      status: 'Active',
+    },
+    {
+      id: 'org-ieee',
+      code: 'IEEE',
+      name: 'IEEE Student Branch',
+      tagline: 'Interdisciplinary IEEE robotics, embedded IoT, power electronics, and research symposia.',
+      description:
+        'BuildX IEEE Student Branch connects hardware and software researchers across EEE, ECE, MECH, and CSE through embedded systems labs, paper colloquiums, and engineering hackathons.',
+      category: 'Engineering Society',
+      departmentScope: 'EEE, ECE, MECH & CSE',
+      facultyAdvisor: 'Dr. Balasubramanian',
+      contactEmail: 'ieee@buildx.edu',
+      contactPhone: '+91 98450 21106',
+      location: 'Power Systems Lab, Floor 2',
+      foundedYear: 2018,
+      bannerUrl: '/assets/project_thumbnail_sustainability.png',
+      bannerFileName: 'project_thumbnail_sustainability.png',
+      status: 'Active',
+    },
+  ];
+
+  const insertOrg = db.prepare(`
+    INSERT INTO organizations (
+      id, code, name, tagline, description, category, department_scope,
+      faculty_advisor, contact_email, contact_phone, location, founded_year,
+      banner_url, banner_file_name, status, created_by_id, created_by_name,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const org of orgs) {
+    insertOrg.run(
+      org.id,
+      org.code,
+      org.name,
+      org.tagline,
+      org.description,
+      org.category,
+      org.departmentScope,
+      org.facultyAdvisor,
+      org.contactEmail,
+      org.contactPhone,
+      org.location,
+      org.foundedYear,
+      org.bannerUrl,
+      org.bannerFileName,
+      org.status,
+      'usr-super-1',
+      'Surya',
+      stamp,
+      stamp,
+    );
+  }
+
+  // Helper to resolve real seeded BuildX students reliably
+  const students = state.students.filter((s) => s.status === 'Active');
+  const pickStudent = (idx: number, fallbackIdx: number) =>
+    students[idx % students.length] ?? state.students[fallbackIdx % state.students.length];
+
+  const insertMember = db.prepare(`
+    INSERT INTO organization_members (
+      id, organization_id, name, email, phone, hierarchy_tier, role_title,
+      student_id, department_code, academic_year, bio, joined_date, status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const addRosterForOrg = (
+    orgId: string,
+    offset: number,
+    leadTitles: {
+      presidentTitle: string;
+      vpTitle: string;
+      coreTitles: string[];
+      execTitles: string[];
+    },
+  ) => {
+    const p = pickStudent(offset, 0);
+    const vp = pickStudent(offset + 1, 1);
+    const leadsSpec: Array<{
+      stu: typeof p;
+      tier: string;
+      title: string;
+      bio: string;
+      joined: string;
+    }> = [
+      {
+        stu: p,
+        tier: 'President',
+        title: leadTitles.presidentTitle,
+        bio: `Leads strategic roadmap, faculty coordination, and annual showcase operations for ${orgId.toUpperCase()}.`,
+        joined: '2025-08-12',
+      },
+      {
+        stu: vp,
+        tier: 'Vice President',
+        title: leadTitles.vpTitle,
+        bio: 'Oversees weekly hands-on sessions, cross-branch outreach, and workshop quality reviews.',
+        joined: '2025-08-15',
+      },
+      ...leadTitles.coreTitles.map((title, i) => ({
+        stu: pickStudent(offset + 2 + i, 2 + i),
+        tier: 'Core Member',
+        title,
+        bio: 'Designs curriculum labs, mentors cohort teams, and evaluates hackathon prototypes.',
+        joined: '2025-09-04',
+      })),
+      ...leadTitles.execTitles.map((title, i) => ({
+        stu: pickStudent(offset + 2 + leadTitles.coreTitles.length + i, 5 + i),
+        tier: 'Executive',
+        title,
+        bio: 'Manages event logistics, speaker hospitality, digital promotions, and attendee check-ins.',
+        joined: '2025-10-10',
+      })),
+    ];
+
+    const usedEmails = new Set<string>();
+    leadsSpec.forEach((item, idx) => {
+      usedEmails.add(item.stu.email.toLowerCase());
+      insertMember.run(
+        `orgm-${orgId}-lead-${idx + 1}`,
+        orgId,
+        item.stu.name,
+        item.stu.email,
+        item.stu.phone,
+        item.tier,
+        item.title,
+        item.stu.studentId,
+        item.stu.departmentCode,
+        item.stu.year,
+        item.bio,
+        item.joined,
+        'Active',
+      );
+    });
+
+    // Add 5-6 normal student members joined in this organization
+    let memberSeq = 1;
+    for (let cursor = offset + 8; memberSeq <= 5 && cursor < offset + 25; cursor += 1) {
+      const m = pickStudent(cursor, cursor);
+      if (usedEmails.has(m.email.toLowerCase())) continue;
+      usedEmails.add(m.email.toLowerCase());
+      insertMember.run(
+        `orgm-${orgId}-stu-${memberSeq}`,
+        orgId,
+        m.name,
+        m.email,
+        m.phone,
+        'Member',
+        'Student Member',
+        m.studentId,
+        m.departmentCode,
+        m.year,
+        `Active student member participating in study jams, workshops, and collaborative builds.`,
+        m.joinedDate || '2026-09-01',
+        'Active',
+      );
+      memberSeq += 1;
+    }
+  };
+
+  addRosterForOrg('org-gdg', 0, {
+    presidentTitle: 'GDG Campus Organizer & President',
+    vpTitle: 'Vice President · Engineering & Curriculum',
+    coreTitles: [
+      'Core Member · GenAI & TensorFlow Lead',
+      'Core Member · Flutter & Android Lead',
+      'Core Member · Firebase & Web Lead',
+    ],
+    execTitles: [
+      'Executive · Event Operations',
+      'Executive · Community & Media',
+      'Executive · Design & Branding',
+    ],
+  });
+
+  addRosterForOrg('org-mlsc', 6, {
+    presidentTitle: 'MLSC Chapter President',
+    vpTitle: 'Vice President · Azure & DevOps',
+    coreTitles: [
+      'Core Member · TypeScript & Next.js Lead',
+      'Core Member · Applied AI Lead',
+    ],
+    execTitles: ['Executive · Workshop Logistics', 'Executive · Student Outreach'],
+  });
+
+  addRosterForOrg('org-aws', 12, {
+    presidentTitle: 'AWS Cloud Captain & President',
+    vpTitle: 'Vice President · Infrastructure & SRE',
+    coreTitles: ['Core Member · Serverless & CDK Lead', 'Core Member · Kubernetes & Containers'],
+    execTitles: ['Executive · Cloud Labs Coordinator', 'Executive · Certification Desk'],
+  });
+
+  addRosterForOrg('org-gfg', 18, {
+    presidentTitle: 'GFG Campus Mantri & President',
+    vpTitle: 'Vice President · Competitive Coding',
+    coreTitles: ['Core Member · Algorithms & DP Lead', 'Core Member · System Design Lead'],
+    execTitles: ['Executive · Contest Operations', 'Executive · Mock Interview Coordinator'],
+  });
+
+  addRosterForOrg('org-github', 24, {
+    presidentTitle: 'GitHub Campus Expert & President',
+    vpTitle: 'Vice President · Open Source Maintainer',
+    coreTitles: ['Core Member · GitHub Actions & CI/CD', 'Core Member · Docs & Security Lead'],
+    execTitles: ['Executive · Contributor Onboarding', 'Executive · Hacktoberfest Operations'],
+  });
+
+  addRosterForOrg('org-ieee', 3, {
+    presidentTitle: 'IEEE Student Branch Chair',
+    vpTitle: 'Vice Chair · Technical Programs',
+    coreTitles: ['Core Member · Embedded & IoT Systems', 'Core Member · Robotics & Signal Lab'],
+    execTitles: ['Executive · Symposium Operations', 'Executive · Member Relations'],
+  });
+
+  // Link existing seeded IEEE event evt-2 seamlessly
+  db.prepare(`UPDATE events SET organization_id = 'org-ieee' WHERE id = 'evt-2'`).run();
+
+  // Seed realistic club-hosted events linked directly to GDG, MLSC, AWS, GFG, and GitHub Campus Experts
+  const existingEvIds = new Set(
+    (db.prepare('SELECT id FROM events').all() as Array<{ id: string }>).map((r) => r.id),
+  );
+
+  const insertClubEvent = db.prepare(`
+    INSERT INTO events (
+      id, event_code, name, description, category, event_type, status,
+      department_code, eligible_departments_json, organization_id, association_name,
+      eligible_branches_json, eligibility_mode, eligibility_notes,
+      poster_url, poster_file_name, event_date, start_time, end_time, venue,
+      registration_open_date, registration_close_date, max_capacity, require_approval,
+      organizer_name, organizer_email, contact_info, instructions,
+      assigned_admin_ids_json, assigned_admin_names_json,
+      certificate_eligibility_rule, default_certificate_template_id,
+      custom_fields_json, reminder_config_json, published_at, cancelled_reason,
+      created_by_id, created_by_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const orgEvents = [
+    {
+      id: 'evt-org-gdg-1',
+      eventCode: 'BX-EVT-0101',
+      name: 'GDG BuildX DevFest & Gemini AI Solution Sprint',
+      description:
+        'Full-day developer festival featuring Android Compose, Firebase App Hosting, and practical multi-agent Gemini workflows.',
+      category: 'Hackathons',
+      eventType: 'Association-Level',
+      status: 'Published',
+      departmentCode: 'CSM',
+      eligibleDepartments: ['CSE', 'CSM', 'CSD', 'IT', 'ECE'],
+      organizationId: 'org-gdg',
+      associationName: 'Google Developer Groups',
+      eligibleBranches: ['CSE', 'CSM', 'CSD', 'IT', 'ECE'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Open to all club members and coding enthusiasts across branches.',
+      posterUrl: '/assets/project_thumbnail_ai.png',
+      posterFileName: 'project_thumbnail_ai.png',
+      eventDate: '2026-12-21',
+      startTime: '09:30',
+      endTime: '17:30',
+      venue: 'Innovation Hub Main Hall',
+      registrationOpenDate: '2026-12-01',
+      registrationCloseDate: '2026-12-20',
+      maxCapacity: 220,
+      requireApproval: false,
+      organizerName: 'Aditya',
+      organizerEmail: 'gdg@buildx.edu',
+      contactInfo: '+91 98450 21101 · gdg@buildx.edu',
+      instructions: 'Bring your laptop with Chrome DevTools and Android Studio or VS Code installed.',
+      assignedAdminIds: ['usr-adm-1'],
+      assignedAdminNames: ['Ananya'],
+    },
+    {
+      id: 'evt-org-gdg-2',
+      eventCode: 'BX-EVT-0102',
+      name: 'GDG Flutter & Firebase Cloud Study Jam',
+      description:
+        'Completed hands-on study jam building cross-platform mobile apps backed by Firestore security rules.',
+      category: 'Workshops',
+      eventType: 'Association-Level',
+      status: 'Completed',
+      departmentCode: 'IT',
+      eligibleDepartments: ['CSE', 'CSM', 'IT', 'CSD'],
+      organizationId: 'org-gdg',
+      associationName: 'Google Developer Groups',
+      eligibleBranches: ['CSE', 'CSM', 'IT'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Study jam certificates issued to verified attendees.',
+      posterUrl: '/assets/coding_laptop_with_code_badge.png',
+      posterFileName: 'coding_laptop_with_code_badge.png',
+      eventDate: '2026-11-18',
+      startTime: '14:00',
+      endTime: '17:00',
+      venue: 'Innovation Hub, Studio 204',
+      registrationOpenDate: '2026-11-05',
+      registrationCloseDate: '2026-11-17',
+      maxCapacity: 90,
+      requireApproval: false,
+      organizerName: 'Karthikeya',
+      organizerEmail: 'gdg@buildx.edu',
+      contactInfo: '+91 98450 21101',
+      instructions: 'Flutter SDK setup checklist covered during session.',
+      assignedAdminIds: ['usr-adm-1'],
+      assignedAdminNames: ['Ananya'],
+    },
+    {
+      id: 'evt-org-mlsc-1',
+      eventCode: 'BX-EVT-0103',
+      name: 'Azure Cloud Native & TypeScript Copilot Lab',
+      description:
+        'Interactive architecture lab covering Azure Container Apps, Next.js App Router APIs, and automated observability.',
+      category: 'Workshops',
+      eventType: 'Association-Level',
+      status: 'Published',
+      departmentCode: 'CSE',
+      eligibleDepartments: ['CSE', 'CSM', 'CSD', 'IT'],
+      organizationId: 'org-mlsc',
+      associationName: 'Microsoft Learn Student Club',
+      eligibleBranches: ['CSE', 'CSM', 'CSD', 'IT'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Azure Student Pass activation included for registered participants.',
+      posterUrl: '/assets/coding_laptop_with_code_badge.png',
+      posterFileName: 'coding_laptop_with_code_badge.png',
+      eventDate: '2026-12-23',
+      startTime: '10:00',
+      endTime: '16:00',
+      venue: 'Turing Block, Lab 302',
+      registrationOpenDate: '2026-12-03',
+      registrationCloseDate: '2026-12-22',
+      maxCapacity: 110,
+      requireApproval: false,
+      organizerName: 'Surya',
+      organizerEmail: 'mlsc@buildx.edu',
+      contactInfo: '+91 98450 21102 · mlsc@buildx.edu',
+      instructions: 'Verify GitHub Student Developer Pack before the lab.',
+      assignedAdminIds: ['usr-adm-1'],
+      assignedAdminNames: ['Ananya'],
+    },
+    {
+      id: 'evt-org-aws-1',
+      eventCode: 'BX-EVT-0104',
+      name: 'AWS Serverless & Infrastructure-as-Code Jam',
+      description:
+        'Deploy event-driven AWS Lambda, DynamoDB, and CloudFront stacks live using AWS CDK.',
+      category: 'Technical Events',
+      eventType: 'Association-Level',
+      status: 'Published',
+      departmentCode: 'CSD',
+      eligibleDepartments: ['CSE', 'CSM', 'CSD', 'IT', 'ECE'],
+      organizationId: 'org-aws',
+      associationName: 'AWS Cloud Club',
+      eligibleBranches: ['CSE', 'CSM', 'CSD', 'IT'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Sandbox AWS accounts provided to registered teams.',
+      posterUrl: '/assets/project_thumbnail_drone.png',
+      posterFileName: 'project_thumbnail_drone.png',
+      eventDate: '2026-12-27',
+      startTime: '09:30',
+      endTime: '15:30',
+      venue: 'Innovation Hub, Cloud Pod 305',
+      registrationOpenDate: '2026-12-04',
+      registrationCloseDate: '2026-12-25',
+      maxCapacity: 100,
+      requireApproval: false,
+      organizerName: 'Surya',
+      organizerEmail: 'awsclub@buildx.edu',
+      contactInfo: '+91 98450 21103 · awsclub@buildx.edu',
+      instructions: 'AWS CLI v2 & Node.js 20 recommended.',
+      assignedAdminIds: ['usr-adm-4'],
+      assignedAdminNames: ['Kavya'],
+    },
+    {
+      id: 'evt-org-gfg-1',
+      eventCode: 'BX-EVT-0105',
+      name: 'GeeksforGeeks Campus DSA & Placement League',
+      description:
+        'Two-round algorithmic problem solving championship covering dynamic programming, graphs, and sliding windows.',
+      category: 'Competitions',
+      eventType: 'Association-Level',
+      status: 'Published',
+      departmentCode: 'CSE',
+      eligibleDepartments: ['CSE', 'CSM', 'CSD', 'IT', 'ECE', 'EEE'],
+      organizationId: 'org-gfg',
+      associationName: 'GeeksforGeeks Campus Club',
+      eligibleBranches: ['CSE', 'CSM', 'CSD', 'IT', 'ECE'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Top 10 performers qualify for mock FAANG panel rounds.',
+      posterUrl: '/assets/students_group_hero.png',
+      posterFileName: 'students_group_hero.png',
+      eventDate: '2026-12-29',
+      startTime: '13:30',
+      endTime: '17:00',
+      venue: 'Turing Block Auditorium',
+      registrationOpenDate: '2026-12-05',
+      registrationCloseDate: '2026-12-28',
+      maxCapacity: 250,
+      requireApproval: false,
+      organizerName: 'Ananya',
+      organizerEmail: 'gfg@buildx.edu',
+      contactInfo: '+91 98450 21104 · gfg@buildx.edu',
+      instructions: 'Bring student ID card and preferred C++/Java/Python IDE.',
+      assignedAdminIds: ['usr-adm-1'],
+      assignedAdminNames: ['Ananya'],
+    },
+    {
+      id: 'evt-org-github-1',
+      eventCode: 'BX-EVT-0106',
+      name: 'GitHub Campus Open-Source & CI/CD Security Summit',
+      description:
+        'Hands-on OSS maintainer clinic covering GitHub Actions workflows, Dependabot policy, and signed commits.',
+      category: 'Seminars',
+      eventType: 'Association-Level',
+      status: 'Published',
+      departmentCode: 'CSC',
+      eligibleDepartments: ['CSC', 'CSE', 'CSM', 'IT', 'CSD'],
+      organizationId: 'org-github',
+      associationName: 'GitHub Campus Experts Club',
+      eligibleBranches: ['CSC', 'CSE', 'CSM', 'IT'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Open to first-time contributors and project maintainers.',
+      posterUrl: '/assets/project_thumbnail_cybersecurity.png',
+      posterFileName: 'project_thumbnail_cybersecurity.png',
+      eventDate: '2026-12-30',
+      startTime: '10:00',
+      endTime: '15:00',
+      venue: 'Turing Block, OSS Studio 401',
+      registrationOpenDate: '2026-12-06',
+      registrationCloseDate: '2026-12-29',
+      maxCapacity: 120,
+      requireApproval: false,
+      organizerName: 'Kavya',
+      organizerEmail: 'githubexperts@buildx.edu',
+      contactInfo: '+91 98450 21105 · githubexperts@buildx.edu',
+      instructions: 'Bring an active GitHub account with SSH key configured.',
+      assignedAdminIds: ['usr-adm-4'],
+      assignedAdminNames: ['Kavya'],
+    },
+  ];
+
+  for (const ev of orgEvents) {
+    if (existingEvIds.has(ev.id)) continue;
+    insertClubEvent.run(
+      ev.id,
+      ev.eventCode,
+      ev.name,
+      ev.description,
+      ev.category,
+      ev.eventType,
+      ev.status,
+      ev.departmentCode,
+      JSON.stringify(ev.eligibleDepartments),
+      ev.organizationId,
+      ev.associationName,
+      JSON.stringify(ev.eligibleBranches),
+      ev.eligibilityMode,
+      ev.eligibilityNotes,
+      ev.posterUrl,
+      ev.posterFileName,
+      ev.eventDate,
+      ev.startTime,
+      ev.endTime,
+      ev.venue,
+      ev.registrationOpenDate,
+      ev.registrationCloseDate,
+      ev.maxCapacity,
+      ev.requireApproval ? 1 : 0,
+      ev.organizerName,
+      ev.organizerEmail,
+      ev.contactInfo,
+      ev.instructions,
+      JSON.stringify(ev.assignedAdminIds),
+      JSON.stringify(ev.assignedAdminNames),
+      'present_only',
+      'tpl-cert-classic-blue',
+      JSON.stringify([]),
+      JSON.stringify({ hours24: true, hours2: true, onRegistrationOpen: true }),
+      stamp,
+      null,
+      'usr-super-1',
+      'Surya',
+      stamp,
+      stamp,
+    );
+  }
+
+  const evtSeqRow = db
+    .prepare('SELECT last_seq FROM event_counters WHERE prefix = ?')
+    .get('BX-EVT') as { last_seq: number } | undefined;
+  const nextSeq = Math.max(106, evtSeqRow?.last_seq ?? 100);
+  db.prepare('INSERT OR REPLACE INTO event_counters (prefix, last_seq) VALUES (?, ?)').run(
+    'BX-EVT',
+    nextSeq,
+  );
+}
+
 

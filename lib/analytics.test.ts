@@ -5,14 +5,13 @@ import {
   buildProjectDecisionEmail,
   buildRoleFormattedDispatches,
   computeDashboardMetrics,
-  computeEventMetrics,
+  computeDepartmentPerformance,
+  computeProjectSubmissionsLast6Months,
   countAuditLogScopes,
   countMailboxFolders,
   countStudentStatuses,
   exportAuditLogsCsv,
   filterAuditLogs,
-  filterAuditLogsForEntity,
-  filterCampusEvents,
   filterEmailTemplates,
   filterMailMessages,
   filterProjects,
@@ -21,13 +20,10 @@ import {
   filterVerifiedProjects,
   formatAttachmentSize,
   formatCsv,
-  formatEventScheduleRange,
   formatFormalEmailForRecipient,
-  getCampusEventLifecycle,
   getInitials,
   getProjectAssociatedRecipients,
   getProjectVerificationRecords,
-  groupAuditSearchEntities,
   hasPermissionScope,
   parseRecipientInputList,
   PERMISSION_SCOPES,
@@ -35,18 +31,15 @@ import {
   sanitizeAttachmentFileName,
   validateAttachmentMetadata,
   validateBulkEmailInput,
-  validateCampusEventInput,
   validateChangePasswordInput,
   validateComposeMailInput,
   validateDepartmentInput,
   validateEmailTemplateInput,
-  validateEventBannerFile,
   validatePrincipalInput,
   validateSmtpSettingsInput,
   validateStudentInput,
 } from './analytics';
 import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } from './auth';
-import { detectImageMagicMime } from './event-banners';
 import { INITIAL_BUILDX_STATE } from './seedData';
 
 test('computeDashboardMetrics matches BuildX initial dataset KPIs', () => {
@@ -122,18 +115,31 @@ test('validators catch invalid inputs and accept valid submissions', () => {
     email: 'invalid-email',
     studentId: '12',
     departmentCode: '',
+    phone: '',
   });
   assert.equal(badStudent.valid, false);
   assert.ok(badStudent.errors.name);
   assert.ok(badStudent.errors.email);
   assert.ok(badStudent.errors.studentId);
   assert.ok(badStudent.errors.departmentCode);
+  assert.ok(badStudent.errors.phone);
+
+  const badPhoneStudent = validateStudentInput({
+    name: 'Ananya Sharma',
+    email: 'ananya@student.buildx.edu',
+    studentId: 'BX2026CS104',
+    departmentCode: 'CSE',
+    phone: '123',
+  });
+  assert.equal(badPhoneStudent.valid, false);
+  assert.ok(badPhoneStudent.errors.phone);
 
   const goodStudent = validateStudentInput({
     name: 'Ananya Sharma',
     email: 'ananya@student.buildx.edu',
     studentId: 'BX2026CS104',
     departmentCode: 'CSE',
+    phone: '+91 98450 12345',
   });
   assert.equal(goodStudent.valid, true);
 
@@ -512,240 +518,54 @@ test('email attachment sanitization, size formatting, and security checks behave
   assert.equal(empty.valid, false);
 });
 
-test('groupAuditSearchEntities shows each matched person/project once and filterAuditLogsForEntity isolates full history', () => {
-  const baseFilter = {
-    scope: 'all' as const,
-    leadershipRole: 'all' as const,
-    query: 'surya',
-    action: 'all' as const,
-    projectId: 'all',
-    departmentCode: 'all',
-    timelinePreset: 'all' as const,
-    fromDate: '',
-    fromTime: '',
-    toDate: '',
-    toTime: '',
-    sortOrder: 'newest' as const,
-  };
+test('computeProjectSubmissionsLast6Months groups submissions chronologically across trailing 6 months', () => {
+  const initialPoints = computeProjectSubmissionsLast6Months(
+    INITIAL_BUILDX_STATE.projects,
+    new Date(2026, 2, 1),
+  );
+  assert.equal(initialPoints.length, 6);
+  const totalInWindow = initialPoints.reduce((acc, point) => acc + point.count, 0);
+  assert.ok(totalInWindow > 0);
+  assert.equal(initialPoints[5]?.monthKey, '2026-11');
+  assert.equal(initialPoints[5]?.label, 'Nov');
 
-  const suryaMatches = groupAuditSearchEntities(INITIAL_BUILDX_STATE.auditLogs, baseFilter);
-  assert.equal(suryaMatches.length, 4);
+  const futureWindowPoints = computeProjectSubmissionsLast6Months(
+    INITIAL_BUILDX_STATE.projects,
+    new Date(2027, 0, 15),
+  );
+  assert.equal(futureWindowPoints[5]?.monthKey, '2027-01');
+  assert.equal(futureWindowPoints[5]?.label, 'Jan');
+
+  const sampleProjects = [
+    { ...INITIAL_BUILDX_STATE.projects[0], id: 't1', submittedDate: '2026-07-05' },
+    { ...INITIAL_BUILDX_STATE.projects[0], id: 't2', submittedDate: '2026-09-12' },
+    { ...INITIAL_BUILDX_STATE.projects[0], id: 't3', submittedDate: '2026-12-01' },
+    { ...INITIAL_BUILDX_STATE.projects[0], id: 't4', submittedDate: '2026-12-18' },
+  ];
+  const points = computeProjectSubmissionsLast6Months(sampleProjects, new Date(2026, 11, 15));
   assert.deepEqual(
-    suryaMatches.map((m) => m.label),
-    ['Suryavardhan', 'Suryavansh', 'Suryaprakash', 'Surya'],
-  );
-  assert.equal(suryaMatches[0].lastLog.action, 'Email Sent');
-  assert.equal(suryaMatches[0].lastLog.timestamp, '2026-11-30 10:15');
-  assert.equal(suryaMatches[1].lastLog.action, 'Project Updated');
-  assert.equal(suryaMatches[1].totalEvents, 3);
-  assert.equal(suryaMatches[3].totalEvents, 6);
-
-  // Even when sortOrder is 'oldest', lastLog must still reflect the latest action performed
-  const oldestOrderMatches = groupAuditSearchEntities(INITIAL_BUILDX_STATE.auditLogs, {
-    ...baseFilter,
-    sortOrder: 'oldest',
-  });
-  const suryaEntry = oldestOrderMatches.find((m) => m.label === 'Surya');
-  assert.ok(suryaEntry);
-  assert.equal(suryaEntry.lastLog.id, 'AUD-1026');
-  assert.equal(suryaEntry.lastLog.timestamp, '2026-11-29 17:45');
-
-  // Clicking Surya must NOT pull in Suryavardhan, Suryavansh, or Suryaprakash logs
-  const onlySuryaLogs = filterAuditLogsForEntity(
-    INITIAL_BUILDX_STATE.auditLogs,
-    { kind: 'person', key: 'surya', label: 'Surya' },
-    baseFilter,
-  );
-  assert.equal(onlySuryaLogs.length, 6);
-  assert.ok(onlySuryaLogs.every((entry) => entry.actor === 'Surya'));
-
-  // Clicking Suryavansh shows all 3 logs related to Suryavansh
-  const suryavanshLogs = filterAuditLogsForEntity(
-    INITIAL_BUILDX_STATE.auditLogs,
-    { kind: 'person', key: 'suryavansh', label: 'Suryavansh' },
-    baseFilter,
-  );
-  assert.equal(suryavanshLogs.length, 3);
-  assert.deepEqual(
-    suryavanshLogs.map((l) => l.id),
-    ['AUD-1034', 'AUD-1031', 'AUD-1029'],
-  );
-
-  // Searching a project code shows that project once and drills into all project logs
-  const projectMatches = groupAuditSearchEntities(INITIAL_BUILDX_STATE.auditLogs, {
-    ...baseFilter,
-    query: 'PR2',
-  });
-  assert.equal(projectMatches.length, 1);
-  assert.equal(projectMatches[0].kind, 'project');
-  assert.equal(projectMatches[0].lastLog.id, 'AUD-1028');
-  assert.equal(projectMatches[0].totalEvents, 4);
-
-  const pr2Logs = filterAuditLogsForEntity(
-    INITIAL_BUILDX_STATE.auditLogs,
-    { kind: 'project', key: projectMatches[0].key, label: projectMatches[0].label },
-    baseFilter,
-  );
-  assert.equal(pr2Logs.length, 4);
-
-  // General keyword fallback still deduplicates by person
-  const keywordMatches = groupAuditSearchEntities(INITIAL_BUILDX_STATE.auditLogs, {
-    ...baseFilter,
-    query: 'calldata',
-  });
-  assert.equal(keywordMatches.length, 1);
-  assert.equal(keywordMatches[0].label, 'Surya');
-  assert.equal(keywordMatches[0].lastLog.id, 'AUD-1005');
-});
-
-test('filterCampusEvents filters by department, status, collaborating club, and facilitator search', () => {
-  const all = INITIAL_BUILDX_STATE.events;
-  assert.equal(all.length, 6);
-
-  const csmOnly = filterCampusEvents(all, {
-    departmentCode: 'CSM',
-    status: 'all',
-    club: 'all',
-    query: '',
-  });
-  assert.equal(csmOnly.length, 1);
-  assert.equal(csmOnly[0].id, 'evt-1');
-
-  const drafts = filterCampusEvents(all, {
-    departmentCode: 'all',
-    status: 'Draft',
-    club: 'all',
-    query: '',
-  });
-  assert.equal(drafts.length, 1);
-  assert.equal(drafts[0].id, 'evt-6');
-
-  // Filtering by collaborating partner club matches evt-2 and evt-6
-  const mechSociety = filterCampusEvents(all, {
-    departmentCode: 'all',
-    status: 'all',
-    club: 'MECH Mechatronics Society',
-    query: '',
-  });
-  assert.equal(mechSociety.length, 1);
-  assert.equal(mechSociety[0].id, 'evt-2');
-
-  const facilitatorQuery = filterCampusEvents(all, {
-    departmentCode: 'all',
-    status: 'all',
-    club: 'all',
-    query: 'Harishankar',
-  });
-  assert.equal(facilitatorQuery.length, 1);
-  assert.equal(facilitatorQuery[0].id, 'evt-1');
-});
-
-test('computeEventMetrics and getCampusEventLifecycle compute accurate counts and phases', () => {
-  const refNow = new Date('2026-12-09T12:00:00');
-  const metrics = computeEventMetrics(INITIAL_BUILDX_STATE.events, refNow);
-
-  assert.equal(metrics.total, 6);
-  assert.equal(metrics.published, 5);
-  assert.equal(metrics.drafts, 1);
-  assert.equal(metrics.collaborativeEvents, 6);
-  assert.equal(metrics.departmentsCovered, 6);
-  assert.equal(metrics.upcomingOrOngoing, 4);
-
-  const evt1 = INITIAL_BUILDX_STATE.events.find((e) => e.id === 'evt-1')!;
-  const evt2 = INITIAL_BUILDX_STATE.events.find((e) => e.id === 'evt-2')!;
-  const evt5 = INITIAL_BUILDX_STATE.events.find((e) => e.id === 'evt-5')!;
-  const evt6 = INITIAL_BUILDX_STATE.events.find((e) => e.id === 'evt-6')!;
-
-  assert.equal(getCampusEventLifecycle(evt1, refNow), 'Upcoming');
-  assert.equal(getCampusEventLifecycle(evt2, refNow), 'Ongoing');
-  assert.equal(getCampusEventLifecycle(evt5, refNow), 'Completed');
-  assert.equal(getCampusEventLifecycle(evt6, refNow), 'Draft');
-
-  const sameDayRange = formatEventScheduleRange('2026-12-22 10:00', '2026-12-22 16:30');
-  assert.match(sameDayRange, /10:00 – 16:30/);
-  const multiDayRange = formatEventScheduleRange('2026-12-18 09:30', '2026-12-19 17:00');
-  assert.match(multiDayRange, /→/);
-});
-
-test('validateCampusEventInput enforces start/end chronology and facilitator requirements', () => {
-  const invertedWindow = validateCampusEventInput({
-    title: 'Robotics Symposium',
-    category: 'Hackathon',
-    departmentCode: 'ECE',
-    hostingClub: 'SparkLab Robotics Club',
-    venue: 'Auditorium',
-    capacity: 100,
-    startAt: '2026-12-20 14:00',
-    endAt: '2026-12-20 12:00',
-    status: 'Published',
-    facilitators: [
-      { id: 'f1', name: 'Dr. Vikram', role: 'Mentor', departmentCode: 'ECE' },
+    points.map((p) => [p.monthKey, p.label, p.count]),
+    [
+      ['2026-07', 'Jul', 1],
+      ['2026-08', 'Aug', 0],
+      ['2026-09', 'Sep', 1],
+      ['2026-10', 'Oct', 0],
+      ['2026-11', 'Nov', 0],
+      ['2026-12', 'Dec', 2],
     ],
-  });
-  assert.equal(invertedWindow.valid, false);
-  assert.match(invertedWindow.errors.endAt ?? '', /after the start/i);
-
-  const publishNoFacilitator = validateCampusEventInput({
-    title: 'Robotics Symposium',
-    category: 'Hackathon',
-    departmentCode: 'ECE',
-    hostingClub: 'SparkLab Robotics Club',
-    venue: 'Auditorium',
-    capacity: 100,
-    startAt: '2026-12-20 10:00',
-    endAt: '2026-12-20 15:00',
-    status: 'Published',
-    facilitators: [],
-  });
-  assert.equal(publishNoFacilitator.valid, false);
-  assert.ok(publishNoFacilitator.errors.facilitators);
-
-  // Drafts can be saved even before assigning facilitators
-  const draftOk = validateCampusEventInput({
-    title: 'Early Draft Event',
-    category: 'Workshop',
-    departmentCode: 'CSM',
-    hostingClub: 'AI Guild',
-    venue: 'Innovation Hub',
-    capacity: 60,
-    startAt: '2026-12-25 09:00',
-    endAt: '2026-12-25 12:00',
-    status: 'Draft',
-    facilitators: [],
-  });
-  assert.equal(draftOk.valid, true);
+  );
 });
 
-test('validateEventBannerFile and detectImageMagicMime enforce safe raster image uploads', () => {
-  assert.equal(
-    validateEventBannerFile({
-      fileName: 'campus-banner.png',
-      mimeType: 'image/png',
-      sizeBytes: 120000,
-    }).valid,
-    true,
+test('computeDepartmentPerformance computes per-department project counts and verified rates', () => {
+  const rows = computeDepartmentPerformance(
+    INITIAL_BUILDX_STATE.departments,
+    INITIAL_BUILDX_STATE.projects,
   );
-  assert.equal(
-    validateEventBannerFile({
-      fileName: 'malicious.svg',
-      mimeType: 'image/svg+xml',
-      sizeBytes: 1024,
-    }).valid,
-    false,
-  );
-  assert.equal(
-    validateEventBannerFile({
-      fileName: 'huge.jpg',
-      mimeType: 'image/jpeg',
-      sizeBytes: 6 * 1024 * 1024,
-    }).valid,
-    false,
-  );
-
-  const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
-  assert.equal(detectImageMagicMime(pngHeader), 'image/png');
-
-  const spoofedPng = Buffer.from('<script>alert(1)</script>');
-  assert.equal(detectImageMagicMime(spoofedPng), null);
+  assert.equal(rows.length, INITIAL_BUILDX_STATE.departments.length);
+  for (let i = 1; i < rows.length; i += 1) {
+    assert.ok(rows[i - 1].projectsCount >= rows[i].projectsCount);
+  }
+  const topRow = rows[0];
+  assert.ok(topRow.projectsCount > 0);
+  assert.ok(topRow.verifiedRate >= 0 && topRow.verifiedRate <= 100);
 });
-
