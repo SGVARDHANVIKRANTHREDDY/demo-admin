@@ -16,6 +16,11 @@ import {
   sanitizeTicketForViewer,
 } from '@/lib/permissions';
 import {
+  canViewAllContactNumbers,
+  canViewSupportTicketContactNumber,
+  recordAuthorizedSupportContactAccess,
+} from '@/lib/privacy';
+import {
   computeTicketSummaryStats,
   filterTickets,
   type TicketFilterCriteria,
@@ -461,7 +466,18 @@ export function listTicketsForUser(
   const all = getAllRawTickets();
   const visible = all.filter((t) => canViewTicket(user, t, state.projects));
   const stats = computeTicketSummaryStats(visible);
-  const filtered = filterTickets(visible, criteria);
+  const filtered = filterTickets(visible, criteria).map((t) => {
+    const isRequester =
+      (t.requesterId && t.requesterId === user.id) ||
+      t.requesterEmail.toLowerCase() === user.email.toLowerCase();
+    if (canViewAllContactNumbers(user) || isRequester) {
+      return t;
+    }
+    return {
+      ...t,
+      contactInfo: undefined,
+    };
+  });
   return {
     tickets: filtered,
     stats,
@@ -525,8 +541,29 @@ export function getTicketDetailBundleForUser(
     ? state.projects.find((p) => p.id === ticket.projectId) ?? null
     : null;
 
+  const isRequester =
+    (ticket.requesterId && ticket.requesterId === user.id) ||
+    ticket.requesterEmail.toLowerCase() === user.email.toLowerCase();
+  const canViewContact =
+    canViewAllContactNumbers(user) ||
+    isRequester ||
+    canViewSupportTicketContactNumber(user, ticket);
+
+  if (
+    canViewContact &&
+    !canViewAllContactNumbers(user) &&
+    !isRequester &&
+    ticket.contactInfo
+  ) {
+    recordAuthorizedSupportContactAccess(user, ticket, 'ticket_detail_api');
+  }
+
+  const sanitizedTicket: TicketRecord = canViewContact
+    ? ticket
+    : { ...ticket, contactInfo: undefined };
+
   const rawBundle: TicketDetailBundle = {
-    ticket,
+    ticket: sanitizedTicket,
     messages,
     attachments,
     activities,

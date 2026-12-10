@@ -681,9 +681,19 @@ export function EventDetailPage({ eventId }: { eventId: string }) {
                   </div>
 
                   <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
-                    <h3 className="font-semibold text-slate-900">Organizer &amp; Admins</h3>
+                    <h3 className="font-semibold text-slate-900">Organizer &amp; Coordinators</h3>
+                    {event.organizationName && (
+                      <p className="text-xs font-medium text-[#165ec6]">
+                        Host Organization: {event.organizationName}
+                      </p>
+                    )}
                     <p className="text-slate-700">
                       {event.organizerName} ({event.organizerEmail})
+                      {event.primaryOrganizerType ? (
+                        <span className="ml-1.5 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-blue-700">
+                          {event.primaryOrganizerType.replace(/_/g, ' ')}
+                        </span>
+                      ) : null}
                     </p>
                     <p className="text-slate-500">{event.contactInfo}</p>
                     <p className="pt-1 text-[11px] text-slate-500">
@@ -692,6 +702,22 @@ export function EventDetailPage({ eventId }: { eventId: string }) {
                         ? event.assignedAdminNames.join(', ')
                         : 'Super Admin Only'}
                     </p>
+                    {(event.coordinators ?? []).length > 0 && (
+                      <div className="pt-1.5 space-y-1 border-t border-slate-100">
+                        <p className="text-[11px] font-semibold text-slate-700">
+                          Assigned Event Coordinators:
+                        </p>
+                        {(event.coordinators ?? []).map((coord) => (
+                          <div key={coord.id} className="text-[11px] text-slate-600">
+                            <span className="font-medium text-slate-800">{coord.name}</span> (
+                            {coord.roleLabel}) —{' '}
+                            <span className="text-slate-500">
+                              {coord.permissions.map((p) => p.replace(/_/g, ' ')).join(', ') || 'View only'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

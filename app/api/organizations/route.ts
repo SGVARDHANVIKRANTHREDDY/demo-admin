@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/api-guard';
 import {
   createOrganizationRecord,
-  listOrganizationsForUser,
-  type CreateOrganizationPayload,
+  listOrganizations,
+  type CreateOrUpdateOrganizationInput,
 } from '@/lib/organizations';
-import { canManageOrganizations } from '@/lib/permissions';
+import { canCreateOrganization } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   if (auth.errorResponse) return auth.errorResponse;
 
   try {
-    const organizations = listOrganizationsForUser(auth.user);
+    const organizations = listOrganizations(auth.user);
     return NextResponse.json({ organizations });
   } catch (err) {
     const message =
@@ -27,15 +27,15 @@ export async function POST(req: NextRequest) {
   const auth = requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
-  if (!canManageOrganizations(auth.user)) {
+  if (!canCreateOrganization(auth.user)) {
     return NextResponse.json(
-      { error: 'Only Super Admins and Admins can create organizations.' },
+      { error: 'Only Super Admin accounts can create organizations.' },
       { status: 403 },
     );
   }
 
   try {
-    const body = (await req.json()) as CreateOrganizationPayload;
+    const body = (await req.json()) as CreateOrUpdateOrganizationInput;
     const organization = await createOrganizationRecord(body, auth.user);
     return NextResponse.json({ organization }, { status: 201 });
   } catch (err) {

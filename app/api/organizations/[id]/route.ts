@@ -1,14 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/api-guard';
 import {
-  addOrganizationMemberRecord,
+  addOrSubmitOrganizationMember,
   getOrganizationBundle,
-  removeOrganizationMemberRecord,
+  removeOrSubmitOrganizationMember,
   updateOrganizationRecord,
-  type CreateOrganizationPayload,
+  updateOrSubmitOrganizationMember,
+  type AddOrganizationMemberInput,
+  type CreateOrUpdateOrganizationInput,
 } from '@/lib/organizations';
-import { canManageOrganizations } from '@/lib/permissions';
-import type { OrganizationHierarchyTier } from '@/types/buildx';
+import {
+  canManageOrganizationDirect,
+  canSubmitOrganizationChanges,
+  canViewOrganization,
+} from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,11 +25,17 @@ export async function GET(
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
+  if (!canViewOrganization(auth.user, id)) {
+    return NextResponse.json(
+      { error: 'You do not have permission to view this organization.' },
+      { status: 403 },
+    );
+  }
+
   const bundle = getOrganizationBundle(id, auth.user);
   if (!bundle) {
     return NextResponse.json({ error: 'Organization not found.' }, { status: 404 });
   }
-
   return NextResponse.json(bundle);
 }
 
@@ -35,22 +46,47 @@ export async function PATCH(
   const auth = requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
-  if (!canManageOrganizations(auth.user)) {
+  const { id } = await context.params;
+  if (
+    !canManageOrganizationDirect(auth.user, id) &&
+    !canSubmitOrganizationChanges(auth.user, id)
+  ) {
     return NextResponse.json(
-      { error: 'Only Super Admins and Admins can update organizations.' },
+      { error: 'Permission denied for this organization.' },
       { status: 403 },
     );
   }
 
   try {
-    const { id } = await context.params;
-    const body = (await req.json()) as Partial<CreateOrganizationPayload>;
-    const organization = await updateOrganizationRecord(id, body, auth.user);
-    return NextResponse.json({ organization });
+    const body = (await req.json()) as {
+      action?: 'update_member' | 'update_org';
+      memberId?: string;
+      patch?: Partial<AddOrganizationMemberInput> & { status?: 'Active' | 'Inactive' | 'Removed' };
+      asDraft?: boolean;
+    } & Partial<CreateOrUpdateOrganizationInput>;
+
+    if (body.action === 'update_member' && body.memberId) {
+      const result = await updateOrSubmitOrganizationMember(
+        id,
+        body.memberId,
+        body.patch ?? {},
+        auth.user,
+        { asDraft: Boolean(body.asDraft) },
+      );
+      const bundle = getOrganizationBundle(id, auth.user);
+      return NextResponse.json({ ...result, bundle });
+    }
+
+    const orgPatch = body.action === 'update_org' && body.patch
+      ? (body.patch as Partial<CreateOrUpdateOrganizationInput>)
+      : (body as Partial<CreateOrUpdateOrganizationInput>);
+    const result = await updateOrganizationRecord(id, orgPatch, auth.user);
+    const bundle = getOrganizationBundle(id, auth.user);
+    return NextResponse.json({ ...result, bundle });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Failed to update organization.';
-    return NextResponse.json({ error: message }, { status: 400 });
+    const msg = err instanceof Error ? err.message : 'Failed to update organization.';
+    const status = msg.toLowerCase().includes('permission') ? 403 : 400;
+    return NextResponse.json({ error: msg }, { status });
   }
 }
 
@@ -61,33 +97,28 @@ export async function POST(
   const auth = requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
-  if (!canManageOrganizations(auth.user)) {
+  const { id } = await context.params;
+  if (
+    !canManageOrganizationDirect(auth.user, id) &&
+    !canSubmitOrganizationChanges(auth.user, id)
+  ) {
     return NextResponse.json(
-      { error: 'Only Super Admins and Admins can add organization members.' },
+      { error: 'Permission denied to add members to this organization.' },
       { status: 403 },
     );
   }
 
   try {
-    const { id } = await context.params;
-    const body = (await req.json()) as {
-      name: string;
-      email: string;
-      phone: string;
-      hierarchyTier: OrganizationHierarchyTier;
-      roleTitle: string;
-      studentId?: string;
-      departmentCode: string;
-      academicYear?: number;
-      bio?: string;
-      status?: 'Active' | 'Inactive';
-    };
-    const member = await addOrganizationMemberRecord(id, body, auth.user);
-    return NextResponse.json({ member }, { status: 201 });
+    const body = (await req.json()) as AddOrganizationMemberInput & { asDraft?: boolean };
+    const result = await addOrSubmitOrganizationMember(id, body, auth.user, {
+      asDraft: Boolean(body.asDraft),
+    });
+    const bundle = getOrganizationBundle(id, auth.user);
+    return NextResponse.json({ ...result, bundle }, { status: 201 });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Failed to add member to organization.';
-    return NextResponse.json({ error: message }, { status: 400 });
+    const msg = err instanceof Error ? err.message : 'Failed to add member.';
+    const status = msg.toLowerCase().includes('already registered') ? 409 : 400;
+    return NextResponse.json({ error: msg }, { status });
   }
 }
 
@@ -98,23 +129,28 @@ export async function DELETE(
   const auth = requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
-  if (!canManageOrganizations(auth.user)) {
+  const { id } = await context.params;
+  if (
+    !canManageOrganizationDirect(auth.user, id) &&
+    !canSubmitOrganizationChanges(auth.user, id)
+  ) {
     return NextResponse.json(
-      { error: 'Only Super Admins and Admins can remove organization members.' },
+      { error: 'Permission denied to remove members from this organization.' },
       { status: 403 },
     );
   }
 
-  const { id } = await context.params;
   const memberId = req.nextUrl.searchParams.get('memberId')?.trim();
   if (!memberId) {
-    return NextResponse.json({ error: 'memberId is required.' }, { status: 400 });
+    return NextResponse.json({ error: 'memberId query parameter is required.' }, { status: 400 });
   }
 
-  const removed = await removeOrganizationMemberRecord(id, memberId, auth.user);
-  if (!removed) {
-    return NextResponse.json({ error: 'Member not found.' }, { status: 404 });
+  try {
+    const result = await removeOrSubmitOrganizationMember(id, memberId, auth.user);
+    const bundle = getOrganizationBundle(id, auth.user);
+    return NextResponse.json({ ...result, bundle });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to remove member.';
+    return NextResponse.json({ error: msg }, { status: 400 });
   }
-
-  return NextResponse.json({ ok: true });
 }

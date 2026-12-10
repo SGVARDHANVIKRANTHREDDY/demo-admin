@@ -7,6 +7,7 @@ import {
   updateRegistrationStatus,
 } from '@/lib/events';
 import { canManageEventRegistrationsAndAttendance } from '@/lib/permissions';
+import { canViewAllContactNumbers } from '@/lib/privacy';
 import type { CertificateCategory, EventRegistrationStatus } from '@/types/buildx';
 
 export const dynamic = 'force-dynamic';
@@ -34,6 +35,7 @@ export async function GET(
     if (!canManageEventRegistrationsAndAttendance(auth.user, event)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+    const includePhone = canViewAllContactNumbers(auth.user);
     const headers = [
       'Registration Ref',
       'Roll Number',
@@ -41,7 +43,7 @@ export async function GET(
       'Email',
       'Department',
       'Year',
-      'Phone',
+      ...(includePhone ? ['Phone'] : []),
       'Registration Status',
       'Attendance Status',
       'Attendance Marked At',
@@ -56,7 +58,7 @@ export async function GET(
         r.studentEmail,
         r.departmentCode,
         r.academicYear,
-        r.phone ?? '',
+        ...(includePhone ? [r.phone ?? ''] : []),
         r.status,
         r.attendanceStatus,
         r.attendanceMarkedAt ?? '',

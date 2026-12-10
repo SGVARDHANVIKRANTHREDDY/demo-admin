@@ -27,13 +27,27 @@ import { useBuildX } from '@/context/BuildXContext';
 import type {
   CertificateTemplate,
   EventCategory,
+  EventCoordinatorAssignment,
   EventCustomFieldDef,
   EventEligibilityMode,
+  EventManagerPermission,
+  EventOrganizerType,
   EventRecord,
   EventType,
+  OrganizationMember,
   OrganizationRecord,
   UserAccount,
 } from '@/types/buildx';
+
+const EVENT_PERMISSION_OPTIONS: Array<{ key: EventManagerPermission; label: string }> = [
+  { key: 'edit_event', label: 'Edit Event Details' },
+  { key: 'manage_posters', label: 'Manage Posters' },
+  { key: 'manage_registrations', label: 'View/Manage Registrations' },
+  { key: 'manage_attendance', label: 'Manage Attendance' },
+  { key: 'send_emails', label: 'Send Communications' },
+  { key: 'generate_certificates', label: 'Generate Certificates' },
+  { key: 'view_reports', label: 'View Event Reports' },
+];
 
 const EVENT_CATEGORIES: EventCategory[] = [
   'Technical Events',
@@ -118,6 +132,20 @@ export function CreateEventPage({
   const [organizerEmail, setOrganizerEmail] = useState(
     existingEvent?.organizerEmail ?? state.currentUser?.email ?? 'superadmin@buildx.edu',
   );
+  const [primaryOrganizerType, setPrimaryOrganizerType] = useState<EventOrganizerType>(
+    existingEvent?.primaryOrganizerType ?? 'admin',
+  );
+  const [primaryOrganizerUserId, setPrimaryOrganizerUserId] = useState<string>(
+    existingEvent?.primaryOrganizerUserId ?? '',
+  );
+  const [primaryOrganizerMemberId, setPrimaryOrganizerMemberId] = useState<string>(
+    existingEvent?.primaryOrganizerMemberId ?? '',
+  );
+  const [coordinators, setCoordinators] = useState<EventCoordinatorAssignment[]>(
+    existingEvent?.coordinators ?? [],
+  );
+  const [orgMembers, setOrgMembers] = useState<OrganizationMember[]>([]);
+  const [assignableCoordinators, setAssignableCoordinators] = useState<UserAccount[]>([]);
   const [contactInfo, setContactInfo] = useState(
     existingEvent?.contactInfo ?? '+91 98490 11220',
   );
@@ -164,8 +192,12 @@ export function CreateEventPage({
         fetch('/api/organizations', { cache: 'no-store' }),
       ]);
       if (evRes.ok) {
-        const data = (await evRes.json()) as { assignableAdmins?: UserAccount[] };
+        const data = (await evRes.json()) as {
+          assignableAdmins?: UserAccount[];
+          assignableCoordinators?: UserAccount[];
+        };
         setAssignableAdmins(data.assignableAdmins ?? []);
+        setAssignableCoordinators(data.assignableCoordinators ?? data.assignableAdmins ?? []);
       }
       if (certRes.ok) {
         const data = (await certRes.json()) as { templates?: CertificateTemplate[] };
@@ -243,6 +275,30 @@ export function CreateEventPage({
     ]);
   };
 
+  useEffect(() => {
+    let active = true;
+    if (!organizationId) {
+      Promise.resolve().then(() => {
+        if (active) setOrgMembers([]);
+      });
+      return () => {
+        active = false;
+      };
+    }
+    fetch(`/api/organizations/${encodeURIComponent(organizationId)}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { members?: OrganizationMember[] } | null) => {
+        if (!active || !data?.members) return;
+        setOrgMembers(
+          data.members.filter((m) => m.status !== 'Removed' && m.approvalStatus === 'Approved'),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [organizationId]);
+
   const handleSubmit = async (publishNow: boolean) => {
     setSubmitting(true);
     try {
@@ -254,10 +310,7 @@ export function CreateEventPage({
         departmentCode: departmentCode || undefined,
         eligibleDepartments:
           eligibilityMode === 'all' ? [] : eligibleDepartments,
-        organizationId:
-          eventType === 'Association-Level' && organizationId
-            ? organizationId
-            : undefined,
+        organizationId: organizationId || undefined,
         associationName: associationName.trim() || undefined,
         eligibleBranches: eligibleBranchesText
           .split(',')
@@ -277,6 +330,10 @@ export function CreateEventPage({
         requireApproval,
         organizerName,
         organizerEmail,
+        primaryOrganizerType,
+        primaryOrganizerUserId: primaryOrganizerUserId || undefined,
+        primaryOrganizerMemberId: primaryOrganizerMemberId || undefined,
+        coordinators,
         contactInfo,
         instructions: instructions.trim() || undefined,
         assignedAdminIds,
@@ -480,48 +537,46 @@ export function CreateEventPage({
                 </div>
               </div>
 
-              {eventType === 'Association-Level' && (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="evt-org-select">Host Organization (Optional)</Label>
-                    <select
-                      id="evt-org-select"
-                      value={organizationId}
-                      onChange={(e) => {
-                        const nextId = e.target.value;
-                        setOrganizationId(nextId);
-                        const org = organizations.find((o) => o.id === nextId);
-                        if (org) {
-                          setAssociationName(org.name);
-                          const matchedDept = state.departments.find((d) =>
-                            org.departmentScope.toUpperCase().includes(d.code),
-                          );
-                          if (matchedDept) {
-                            setDepartmentCode(matchedDept.code);
-                          }
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="evt-org-select">Associated Organization (Authoritative Link)</Label>
+                  <select
+                    id="evt-org-select"
+                    value={organizationId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setOrganizationId(nextId);
+                      const org = organizations.find((o) => o.id === nextId);
+                      if (org) {
+                        setAssociationName(org.name);
+                        const matchedDept = state.departments.find((d) =>
+                          org.departmentScope.toUpperCase().includes(d.code),
+                        );
+                        if (matchedDept) {
+                          setDepartmentCode(matchedDept.code);
                         }
-                      }}
-                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
-                    >
-                      <option value="">Custom / Unlinked Association</option>
-                      {organizations.map((org) => (
-                        <option key={org.id} value={org.id}>
-                          {org.code} — {org.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="evt-assoc">Association / Club Name</Label>
-                    <Input
-                      id="evt-assoc"
-                      value={associationName}
-                      onChange={(e) => setAssociationName(e.target.value)}
-                      placeholder="e.g. Google Developer Groups / IEEE Chapter"
-                    />
-                  </div>
+                      }
+                    }}
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                  >
+                    <option value="">Central / No Organization Link</option>
+                    {organizations.map((org) => (
+                      <option key={org.id} value={org.id}>
+                        {org.code} — {org.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-              )}
+                <div className="space-y-1.5">
+                  <Label htmlFor="evt-assoc">Association / Sub-Unit Label</Label>
+                  <Input
+                    id="evt-assoc"
+                    value={associationName}
+                    onChange={(e) => setAssociationName(e.target.value)}
+                    placeholder="e.g. Google Developer Groups / IEEE Chapter"
+                  />
+                </div>
+              </div>
 
               {/* Poster / Banner Upload */}
               <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
@@ -563,6 +618,140 @@ export function CreateEventPage({
                     className="mt-2 h-36 w-full rounded-lg object-cover border border-slate-200"
                   />
                 )}
+              </div>
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-800">
+                    Event Coordinators &amp; Scoped Permissions
+                  </Label>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) return;
+                      const m = orgMembers.find((x) => x.id === val);
+                      const u = assignableCoordinators.find((x) => x.id === val);
+                      const picked = m
+                        ? {
+                            id: `ec-${m.id}`,
+                            userId: m.userId,
+                            memberId: m.id,
+                            name: m.name,
+                            email: m.email,
+                            roleLabel: m.designation ?? m.leadershipRole,
+                            organizerType: (
+                              m.leadershipRole === 'Main Lead'
+                                ? 'main_lead'
+                                : m.leadershipRole === 'Co-Lead'
+                                  ? 'co_lead'
+                                  : m.leadershipRole === 'Domain Lead'
+                                    ? 'domain_lead'
+                                    : 'executive_member'
+                            ) as EventOrganizerType,
+                          }
+                        : u
+                          ? {
+                              id: `ec-${u.id}`,
+                              userId: u.id,
+                              name: u.name,
+                              email: u.email,
+                              roleLabel: u.title || u.role,
+                              organizerType: (
+                                u.role === 'organization_lead'
+                                  ? 'main_lead'
+                                  : u.role === 'domain_lead'
+                                    ? 'domain_lead'
+                                    : 'admin'
+                              ) as EventOrganizerType,
+                            }
+                          : null;
+                      if (!picked) return;
+                      if (coordinators.some((c) => c.email.toLowerCase() === picked.email.toLowerCase())) {
+                        return;
+                      }
+                      setCoordinators((prev) => [
+                        ...prev,
+                        {
+                          ...picked,
+                          permissions: ['manage_registrations', 'manage_attendance', 'view_reports'],
+                        },
+                      ]);
+                    }}
+                    className="h-7 rounded border border-slate-200 bg-white px-2 text-[11px]"
+                  >
+                    <option value="">+ Add Coordinator…</option>
+                    {orgMembers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.leadershipRole})
+                      </option>
+                    ))}
+                    {assignableCoordinators.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.role})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {coordinators.map((coord) => (
+                  <div
+                    key={coord.id}
+                    className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-900">{coord.name}</p>
+                        <p className="text-[10px] text-slate-500">
+                          {coord.roleLabel} · {coord.email}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCoordinators((prev) => prev.filter((c) => c.id !== coord.id))
+                        }
+                        className="text-rose-500 hover:text-rose-700"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {EVENT_PERMISSION_OPTIONS.map((perm) => {
+                        const active = coord.permissions.includes(perm.key);
+                        return (
+                          <label
+                            key={perm.key}
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] cursor-pointer ${
+                              active
+                                ? 'border-blue-300 bg-blue-50 text-blue-700 font-medium'
+                                : 'border-slate-200 bg-white text-slate-600'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={active}
+                              onChange={() =>
+                                setCoordinators((prev) =>
+                                  prev.map((c) =>
+                                    c.id !== coord.id
+                                      ? c
+                                      : {
+                                          ...c,
+                                          permissions: active
+                                            ? c.permissions.filter((p) => p !== perm.key)
+                                            : [...c.permissions, perm.key],
+                                        },
+                                  ),
+                                )
+                              }
+                            />
+                            {perm.label}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </CardContent>
           </Card>
@@ -656,6 +845,140 @@ export function CreateEventPage({
                   Require administrator approval before student registrations are Confirmed
                 </span>
               </label>
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-800">
+                    Event Coordinators &amp; Scoped Permissions
+                  </Label>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) return;
+                      const m = orgMembers.find((x) => x.id === val);
+                      const u = assignableCoordinators.find((x) => x.id === val);
+                      const picked = m
+                        ? {
+                            id: `ec-${m.id}`,
+                            userId: m.userId,
+                            memberId: m.id,
+                            name: m.name,
+                            email: m.email,
+                            roleLabel: m.designation ?? m.leadershipRole,
+                            organizerType: (
+                              m.leadershipRole === 'Main Lead'
+                                ? 'main_lead'
+                                : m.leadershipRole === 'Co-Lead'
+                                  ? 'co_lead'
+                                  : m.leadershipRole === 'Domain Lead'
+                                    ? 'domain_lead'
+                                    : 'executive_member'
+                            ) as EventOrganizerType,
+                          }
+                        : u
+                          ? {
+                              id: `ec-${u.id}`,
+                              userId: u.id,
+                              name: u.name,
+                              email: u.email,
+                              roleLabel: u.title || u.role,
+                              organizerType: (
+                                u.role === 'organization_lead'
+                                  ? 'main_lead'
+                                  : u.role === 'domain_lead'
+                                    ? 'domain_lead'
+                                    : 'admin'
+                              ) as EventOrganizerType,
+                            }
+                          : null;
+                      if (!picked) return;
+                      if (coordinators.some((c) => c.email.toLowerCase() === picked.email.toLowerCase())) {
+                        return;
+                      }
+                      setCoordinators((prev) => [
+                        ...prev,
+                        {
+                          ...picked,
+                          permissions: ['manage_registrations', 'manage_attendance', 'view_reports'],
+                        },
+                      ]);
+                    }}
+                    className="h-7 rounded border border-slate-200 bg-white px-2 text-[11px]"
+                  >
+                    <option value="">+ Add Coordinator…</option>
+                    {orgMembers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.leadershipRole})
+                      </option>
+                    ))}
+                    {assignableCoordinators.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.role})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {coordinators.map((coord) => (
+                  <div
+                    key={coord.id}
+                    className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-900">{coord.name}</p>
+                        <p className="text-[10px] text-slate-500">
+                          {coord.roleLabel} · {coord.email}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCoordinators((prev) => prev.filter((c) => c.id !== coord.id))
+                        }
+                        className="text-rose-500 hover:text-rose-700"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {EVENT_PERMISSION_OPTIONS.map((perm) => {
+                        const active = coord.permissions.includes(perm.key);
+                        return (
+                          <label
+                            key={perm.key}
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] cursor-pointer ${
+                              active
+                                ? 'border-blue-300 bg-blue-50 text-blue-700 font-medium'
+                                : 'border-slate-200 bg-white text-slate-600'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={active}
+                              onChange={() =>
+                                setCoordinators((prev) =>
+                                  prev.map((c) =>
+                                    c.id !== coord.id
+                                      ? c
+                                      : {
+                                          ...c,
+                                          permissions: active
+                                            ? c.permissions.filter((p) => p !== perm.key)
+                                            : [...c.permissions, perm.key],
+                                        },
+                                  ),
+                                )
+                              }
+                            />
+                            {perm.label}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </CardContent>
           </Card>
 
@@ -824,6 +1147,83 @@ export function CreateEventPage({
             </CardHeader>
             <CardContent className="space-y-3 pt-4 text-xs">
               <div className="space-y-1">
+                <Label>Primary Organizer Role Type</Label>
+                <select
+                  value={primaryOrganizerType}
+                  onChange={(e) => setPrimaryOrganizerType(e.target.value as EventOrganizerType)}
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option value="main_lead">Organization Main Lead</option>
+                  <option value="co_lead">Organization Co-Lead</option>
+                  <option value="domain_lead">Domain Lead</option>
+                  <option value="executive_member">Executive Member</option>
+                  <option value="admin">Faculty / Admin Coordinator</option>
+                  <option value="custom">Custom Organizer</option>
+                </select>
+              </div>
+              {(orgMembers.length > 0 || assignableCoordinators.length > 0) && (
+                <div className="space-y-1">
+                  <Label>Select Quick Organizer from Roster</Label>
+                  <select
+                    value={primaryOrganizerMemberId || primaryOrganizerUserId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const m = orgMembers.find((x) => x.id === val);
+                      if (m) {
+                        setPrimaryOrganizerMemberId(m.id);
+                        setPrimaryOrganizerUserId(m.userId ?? '');
+                        setOrganizerName(m.name);
+                        setOrganizerEmail(m.email);
+                        const mappedType: EventOrganizerType =
+                          m.leadershipRole === 'Main Lead'
+                            ? 'main_lead'
+                            : m.leadershipRole === 'Co-Lead'
+                              ? 'co_lead'
+                              : m.leadershipRole === 'Domain Lead'
+                                ? 'domain_lead'
+                                : 'executive_member';
+                        setPrimaryOrganizerType(mappedType);
+                        return;
+                      }
+                      const u = assignableCoordinators.find((x) => x.id === val);
+                      if (u) {
+                        setPrimaryOrganizerUserId(u.id);
+                        setPrimaryOrganizerMemberId('');
+                        setOrganizerName(u.name);
+                        setOrganizerEmail(u.email);
+                        setPrimaryOrganizerType(
+                          u.role === 'organization_lead'
+                            ? 'main_lead'
+                            : u.role === 'domain_lead'
+                              ? 'domain_lead'
+                              : 'admin',
+                        );
+                      }
+                    }}
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                  >
+                    <option value="">-- Enter Manually Below --</option>
+                    {orgMembers.length > 0 && (
+                      <optgroup label="Selected Organization Roster">
+                        {orgMembers.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} ({m.leadershipRole}
+                            {m.domainName ? ` · ${m.domainName}` : ''})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <optgroup label="Platform Coordinators & Admins">
+                      {assignableCoordinators.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} ({u.role.replace('_', ' ')})
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </div>
+              )}
+              <div className="space-y-1">
                 <Label>Organizer Name</Label>
                 <Input
                   value={organizerName}
@@ -852,6 +1252,140 @@ export function CreateEventPage({
                   onChange={(e) => setInstructions(e.target.value)}
                   placeholder="Carry ID card, arrive 15 mins prior..."
                 />
+              </div>
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-800">
+                    Event Coordinators &amp; Scoped Permissions
+                  </Label>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) return;
+                      const m = orgMembers.find((x) => x.id === val);
+                      const u = assignableCoordinators.find((x) => x.id === val);
+                      const picked = m
+                        ? {
+                            id: `ec-${m.id}`,
+                            userId: m.userId,
+                            memberId: m.id,
+                            name: m.name,
+                            email: m.email,
+                            roleLabel: m.designation ?? m.leadershipRole,
+                            organizerType: (
+                              m.leadershipRole === 'Main Lead'
+                                ? 'main_lead'
+                                : m.leadershipRole === 'Co-Lead'
+                                  ? 'co_lead'
+                                  : m.leadershipRole === 'Domain Lead'
+                                    ? 'domain_lead'
+                                    : 'executive_member'
+                            ) as EventOrganizerType,
+                          }
+                        : u
+                          ? {
+                              id: `ec-${u.id}`,
+                              userId: u.id,
+                              name: u.name,
+                              email: u.email,
+                              roleLabel: u.title || u.role,
+                              organizerType: (
+                                u.role === 'organization_lead'
+                                  ? 'main_lead'
+                                  : u.role === 'domain_lead'
+                                    ? 'domain_lead'
+                                    : 'admin'
+                              ) as EventOrganizerType,
+                            }
+                          : null;
+                      if (!picked) return;
+                      if (coordinators.some((c) => c.email.toLowerCase() === picked.email.toLowerCase())) {
+                        return;
+                      }
+                      setCoordinators((prev) => [
+                        ...prev,
+                        {
+                          ...picked,
+                          permissions: ['manage_registrations', 'manage_attendance', 'view_reports'],
+                        },
+                      ]);
+                    }}
+                    className="h-7 rounded border border-slate-200 bg-white px-2 text-[11px]"
+                  >
+                    <option value="">+ Add Coordinator…</option>
+                    {orgMembers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.leadershipRole})
+                      </option>
+                    ))}
+                    {assignableCoordinators.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.role})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {coordinators.map((coord) => (
+                  <div
+                    key={coord.id}
+                    className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-900">{coord.name}</p>
+                        <p className="text-[10px] text-slate-500">
+                          {coord.roleLabel} · {coord.email}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCoordinators((prev) => prev.filter((c) => c.id !== coord.id))
+                        }
+                        className="text-rose-500 hover:text-rose-700"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {EVENT_PERMISSION_OPTIONS.map((perm) => {
+                        const active = coord.permissions.includes(perm.key);
+                        return (
+                          <label
+                            key={perm.key}
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] cursor-pointer ${
+                              active
+                                ? 'border-blue-300 bg-blue-50 text-blue-700 font-medium'
+                                : 'border-slate-200 bg-white text-slate-600'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={active}
+                              onChange={() =>
+                                setCoordinators((prev) =>
+                                  prev.map((c) =>
+                                    c.id !== coord.id
+                                      ? c
+                                      : {
+                                          ...c,
+                                          permissions: active
+                                            ? c.permissions.filter((p) => p !== perm.key)
+                                            : [...c.permissions, perm.key],
+                                        },
+                                  ),
+                                )
+                              }
+                            />
+                            {perm.label}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </CardContent>
           </Card>
@@ -884,6 +1418,140 @@ export function CreateEventPage({
                   />
                 </label>
               ))}
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-800">
+                    Event Coordinators &amp; Scoped Permissions
+                  </Label>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) return;
+                      const m = orgMembers.find((x) => x.id === val);
+                      const u = assignableCoordinators.find((x) => x.id === val);
+                      const picked = m
+                        ? {
+                            id: `ec-${m.id}`,
+                            userId: m.userId,
+                            memberId: m.id,
+                            name: m.name,
+                            email: m.email,
+                            roleLabel: m.designation ?? m.leadershipRole,
+                            organizerType: (
+                              m.leadershipRole === 'Main Lead'
+                                ? 'main_lead'
+                                : m.leadershipRole === 'Co-Lead'
+                                  ? 'co_lead'
+                                  : m.leadershipRole === 'Domain Lead'
+                                    ? 'domain_lead'
+                                    : 'executive_member'
+                            ) as EventOrganizerType,
+                          }
+                        : u
+                          ? {
+                              id: `ec-${u.id}`,
+                              userId: u.id,
+                              name: u.name,
+                              email: u.email,
+                              roleLabel: u.title || u.role,
+                              organizerType: (
+                                u.role === 'organization_lead'
+                                  ? 'main_lead'
+                                  : u.role === 'domain_lead'
+                                    ? 'domain_lead'
+                                    : 'admin'
+                              ) as EventOrganizerType,
+                            }
+                          : null;
+                      if (!picked) return;
+                      if (coordinators.some((c) => c.email.toLowerCase() === picked.email.toLowerCase())) {
+                        return;
+                      }
+                      setCoordinators((prev) => [
+                        ...prev,
+                        {
+                          ...picked,
+                          permissions: ['manage_registrations', 'manage_attendance', 'view_reports'],
+                        },
+                      ]);
+                    }}
+                    className="h-7 rounded border border-slate-200 bg-white px-2 text-[11px]"
+                  >
+                    <option value="">+ Add Coordinator…</option>
+                    {orgMembers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.leadershipRole})
+                      </option>
+                    ))}
+                    {assignableCoordinators.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.role})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {coordinators.map((coord) => (
+                  <div
+                    key={coord.id}
+                    className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-900">{coord.name}</p>
+                        <p className="text-[10px] text-slate-500">
+                          {coord.roleLabel} · {coord.email}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCoordinators((prev) => prev.filter((c) => c.id !== coord.id))
+                        }
+                        className="text-rose-500 hover:text-rose-700"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {EVENT_PERMISSION_OPTIONS.map((perm) => {
+                        const active = coord.permissions.includes(perm.key);
+                        return (
+                          <label
+                            key={perm.key}
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] cursor-pointer ${
+                              active
+                                ? 'border-blue-300 bg-blue-50 text-blue-700 font-medium'
+                                : 'border-slate-200 bg-white text-slate-600'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={active}
+                              onChange={() =>
+                                setCoordinators((prev) =>
+                                  prev.map((c) =>
+                                    c.id !== coord.id
+                                      ? c
+                                      : {
+                                          ...c,
+                                          permissions: active
+                                            ? c.permissions.filter((p) => p !== perm.key)
+                                            : [...c.permissions, perm.key],
+                                        },
+                                  ),
+                                )
+                              }
+                            />
+                            {perm.label}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </CardContent>
           </Card>
 

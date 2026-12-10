@@ -114,6 +114,12 @@ function SidebarInner() {
     ? Math.max(0, state.ticketStats.total - state.ticketStats.closed)
     : 0;
   const isStudent = state.currentUser?.role === 'student';
+  const isOrgLead =
+    state.currentUser?.role === 'organization_lead' ||
+    state.currentUser?.role === 'domain_lead';
+  const ownOrgHref = state.currentUser?.organizationId
+    ? `/organizations/${state.currentUser.organizationId}`
+    : '/organizations';
 
   const brandDisplayName =
     state.settings.general.platformName === 'BuildX'
@@ -149,50 +155,67 @@ function SidebarInner() {
           icon: Award,
         },
       ]
-    : [
-        { path: '/', label: 'Dashboard', icon: LayoutDashboard },
-        { path: '/students', label: 'Students & Accounts', icon: GraduationCap },
-        { path: '/departments', label: 'Departments & HODs', icon: Building2 },
-        { path: '/principals', label: 'Principal Accounts', icon: UserCheck },
-        {
-          path: '/projects',
-          label: 'Project Approvals',
-          icon: FileCheck2,
-          badge: metrics.pendingApprovals,
-        },
-      ];
+    : isOrgLead
+      ? [
+          { path: '/', label: 'Lead Dashboard', icon: LayoutDashboard },
+          {
+            path: ownOrgHref,
+            label:
+              state.currentUser?.organizationName || 'My Organization',
+            icon: Network,
+          },
+          {
+            path: '/events',
+            label: 'Organization Events',
+            icon: CalendarDays,
+            badge: state.eventStats?.upcomingEvents,
+          },
+        ]
+      : [
+          { path: '/', label: 'Dashboard', icon: LayoutDashboard },
+          { path: '/students', label: 'Students & Accounts', icon: GraduationCap },
+          { path: '/departments', label: 'Departments & HODs', icon: Building2 },
+          { path: '/principals', label: 'Principal Accounts', icon: UserCheck },
+          {
+            path: '/projects',
+            label: 'Project Approvals',
+            icon: FileCheck2,
+            badge: metrics.pendingApprovals,
+          },
+        ];
 
-  const systemMenu: NavItem[] = isStudent
-    ? []
-    : [
-        { path: '/reports', label: 'Reports & Analytics', icon: BarChart3 },
-        { path: '/logs', label: 'Audit Logs', icon: ScrollText },
-        {
-          path: '/email',
-          label: 'Email Management',
-          icon: Mail,
-          badge: mailboxCounts.inboxUnread,
-        },
-        {
-          path: '/tickets',
-          label: 'Ticket Management',
-          icon: Ticket,
-          badge: activeTicketsCount,
-        },
-        {
-          path: '/organizations',
-          label: 'Organizations',
-          icon: Network,
-          badge: state.organizationsCount,
-        },
-        {
-          path: '/events',
-          label: 'Event Management',
-          icon: CalendarDays,
-          badge: state.eventStats?.upcomingEvents,
-        },
-        { path: '/settings', label: 'Platform Settings', icon: Settings },
-      ];
+  const systemMenu: NavItem[] =
+    isStudent || isOrgLead
+      ? []
+      : [
+          { path: '/reports', label: 'Reports & Analytics', icon: BarChart3 },
+          { path: '/logs', label: 'Audit Logs', icon: ScrollText },
+          {
+            path: '/email',
+            label: 'Email Management',
+            icon: Mail,
+            badge: mailboxCounts.inboxUnread,
+          },
+          {
+            path: '/tickets',
+            label: 'Ticket Management',
+            icon: Ticket,
+            badge: activeTicketsCount,
+          },
+          {
+            path: '/organizations',
+            label: 'Organizations',
+            icon: Network,
+            badge: state.organizationsCount,
+          },
+          {
+            path: '/events',
+            label: 'Event Management',
+            icon: CalendarDays,
+            badge: state.eventStats?.upcomingEvents,
+          },
+          { path: '/settings', label: 'Platform Settings', icon: Settings },
+        ];
 
   const isActive = (path: string) => {
     if (path === '/') return route === '/';
@@ -316,9 +339,11 @@ function SidebarInner() {
   const renderEventExpandableItem = (item: NavItem) => {
     const active = isActive(item.path);
     const Icon = item.icon;
-    const isSuperAdmin = state.currentUser?.role === 'super_admin';
+    const canCreateEv =
+      state.currentUser?.role === 'super_admin' ||
+      state.currentUser?.role === 'organization_lead';
     const subItems = EVENT_SUBMENU_ITEMS.filter(
-      (sub) => !sub.superAdminOnly || isSuperAdmin,
+      (sub) => !sub.superAdminOnly || canCreateEv,
     );
 
     return (

@@ -239,7 +239,13 @@ export function StudentsPage() {
 
   const handleSaveStudent = async (e: React.FormEvent) => {
     e.preventDefault();
-    const validation = validateStudentInput(formState);
+    const canSeePhone = state.currentUser?.role === 'super_admin';
+    const validation = validateStudentInput({
+      ...formState,
+      phone: !canSeePhone && editingStudent && !formState.phone.trim()
+        ? '9999999999'
+        : formState.phone,
+    });
     if (!validation.valid) {
       setFormErrors(validation.errors);
       return;
@@ -256,7 +262,7 @@ export function StudentsPage() {
         departmentCode: formState.departmentCode,
         year: formState.year,
         status: formState.status,
-        phone: formState.phone.trim(),
+        ...(canSeePhone ? { phone: formState.phone.trim() } : {}),
       });
     } else {
       ok = await addStudent({
@@ -1018,7 +1024,9 @@ export function StudentsPage() {
                 </div>
                 <div className="flex justify-between gap-4 px-4 py-3">
                   <dt className="text-slate-500">Phone Number</dt>
-                  <dd className="font-mono font-medium text-slate-900">{drawerStudent.phone}</dd>
+                  <dd className="font-mono font-medium text-slate-900">
+                    {drawerStudent.phone ?? 'Restricted (Super Admin Only)'}
+                  </dd>
                 </div>
                 <div className="flex justify-between gap-4 px-4 py-3">
                   <dt className="text-slate-500">Department</dt>

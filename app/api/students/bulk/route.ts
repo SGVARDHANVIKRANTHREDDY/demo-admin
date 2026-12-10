@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { guardMutation } from '@/lib/api-guard';
-import { bulkMutateStudents } from '@/lib/server-store';
+import { requireStaffAuth } from '@/lib/api-guard';
+import { bulkMutateStudents, getPublicBuildXState } from '@/lib/server-store';
 import type { AccountStatus } from '@/types/buildx';
 
 export async function POST(req: NextRequest) {
-  const denied = guardMutation(req);
-  if (denied) return denied;
+  const auth = requireStaffAuth(req, { requireOrigin: true });
+  if (auth.errorResponse) return auth.errorResponse;
 
   try {
     const body = (await req.json()) as {
@@ -18,7 +18,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No student IDs provided.' }, { status: 400 });
     }
     if (body.action === 'delete') {
-      const state = await bulkMutateStudents(ids, { type: 'delete' });
+      await bulkMutateStudents(ids, { type: 'delete' });
+      const state = await getPublicBuildXState(auth.user);
       return NextResponse.json({ state });
     }
     if (
@@ -26,7 +27,8 @@ export async function POST(req: NextRequest) {
       body.status &&
       ['Active', 'Inactive', 'Suspended'].includes(body.status)
     ) {
-      const state = await bulkMutateStudents(ids, { type: 'status', status: body.status });
+      await bulkMutateStudents(ids, { type: 'status', status: body.status });
+      const state = await getPublicBuildXState(auth.user);
       return NextResponse.json({ state });
     }
     return NextResponse.json({ error: 'Invalid bulk operation.' }, { status: 400 });

@@ -14,9 +14,11 @@ import {
   canManageEventTasks,
   canUpdateEventTask,
   canViewEvent,
+  hasEventPermission,
   isStudentEligibleForEvent,
   roleIdToAuditRole,
 } from '@/lib/permissions';
+import { sanitizeEventRegistrationForViewer } from '@/lib/privacy';
 import { INITIAL_BUILDX_STATE } from '@/lib/seedData';
 import {
   appendBuildXNotificationAndAudit,
@@ -28,8 +30,11 @@ import type {
   EventActivityLog,
   EventAttendanceStatus,
   EventCategory,
+  EventCoordinatorAssignment,
   EventCustomFieldDef,
   EventEligibilityMode,
+  EventManagerPermission,
+  EventOrganizerType,
   EventRecord,
   EventRegistration,
   EventRegistrationStatus,
@@ -71,6 +76,9 @@ interface EventRow {
   require_approval: number;
   organizer_name: string;
   organizer_email: string;
+  primary_organizer_user_id?: string | null;
+  primary_organizer_member_id?: string | null;
+  primary_organizer_type?: string | null;
   contact_info: string;
   instructions: string | null;
   assigned_admin_ids_json: string;
@@ -172,8 +180,77 @@ function computeAggregateCounts(eventId: string): {
   };
 }
 
+function listEventCoordinatorsForEvent(eventId: string): EventCoordinatorAssignment[] {
+  const db = getDb();
+  const rows = db
+    .prepare('SELECT * FROM event_coordinators WHERE event_id = ? ORDER BY created_at ASC')
+    .all(eventId) as Array<Record<string, unknown>>;
+  return rows.map((r) => ({
+    id: String(r.id),
+    userId: r.user_id ? String(r.user_id) : undefined,
+    memberId: r.member_id ? String(r.member_id) : undefined,
+    name: String(r.name),
+    email: String(r.email),
+    roleLabel: String(r.role_label ?? 'Coordinator'),
+    organizerType: (r.organizer_type ? String(r.organizer_type) : 'admin') as EventOrganizerType,
+    permissions: parseJsonSafe<EventManagerPermission[]>(String(r.permissions_json ?? '[]'), []),
+  }));
+}
+
+function resolveOrganizationNameForEvent(organizationId?: string | null): string | undefined {
+  const trimmed = organizationId?.trim();
+  if (!trimmed) return undefined;
+  const row = getDb()
+    .prepare('SELECT name FROM organizations WHERE id = ?')
+    .get(trimmed) as { name?: string } | undefined;
+  return row?.name ? String(row.name) : undefined;
+}
+
+function validateAndSyncEventOrganizationAndCoordinators(
+  eventId: string,
+  organizationId: string | undefined,
+  coordinators: EventCoordinatorAssignment[] | undefined,
+  actor: UserAccount,
+): void {
+  const db = getDb();
+  if (organizationId?.trim()) {
+    const orgRow = db
+      .prepare('SELECT id FROM organizations WHERE id = ?')
+      .get(organizationId.trim()) as { id?: string } | undefined;
+    if (!orgRow) {
+      throw new Error('Selected organization does not exist.');
+    }
+  }
+  if (coordinators !== undefined) {
+    const now = formatNowTimestamp();
+    db.prepare('DELETE FROM event_coordinators WHERE event_id = ?').run(eventId);
+    const ins = db.prepare(
+      `INSERT INTO event_coordinators (
+        id, event_id, user_id, member_id, name, email, role_label, organizer_type, permissions_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const c of coordinators) {
+      if (!c.name?.trim() || !c.email?.trim()) continue;
+      ins.run(
+        c.id?.trim() || `ecoord-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        eventId,
+        c.userId?.trim() || null,
+        c.memberId?.trim() || null,
+        c.name.trim(),
+        c.email.trim(),
+        c.roleLabel?.trim() || 'Coordinator',
+        c.organizerType || 'admin',
+        JSON.stringify(Array.isArray(c.permissions) ? c.permissions : []),
+        now,
+      );
+    }
+  }
+}
+
 function mapEventRow(row: EventRow): EventRecord {
   const counts = computeAggregateCounts(row.id);
+  const organizationName = resolveOrganizationNameForEvent(row.organization_id);
+  const coordinators = listEventCoordinatorsForEvent(row.id);
   return {
     id: row.id,
     eventCode: row.event_code,
@@ -185,7 +262,8 @@ function mapEventRow(row: EventRow): EventRecord {
     departmentCode: row.department_code ?? undefined,
     eligibleDepartments: parseJsonSafe<string[]>(row.eligible_departments_json, []),
     organizationId: row.organization_id ?? undefined,
-    associationName: row.association_name ?? undefined,
+    organizationName,
+    associationName: row.association_name ?? organizationName ?? undefined,
     eligibleBranches: parseJsonSafe<string[]>(row.eligible_branches_json, []),
     eligibilityMode: row.eligibility_mode,
     eligibilityNotes: row.eligibility_notes ?? undefined,
@@ -201,6 +279,10 @@ function mapEventRow(row: EventRow): EventRecord {
     requireApproval: row.require_approval === 1,
     organizerName: row.organizer_name,
     organizerEmail: row.organizer_email,
+    primaryOrganizerUserId: row.primary_organizer_user_id ?? undefined,
+    primaryOrganizerMemberId: row.primary_organizer_member_id ?? undefined,
+    primaryOrganizerType: (row.primary_organizer_type ?? undefined) as EventOrganizerType | undefined,
+    coordinators,
     contactInfo: row.contact_info,
     instructions: row.instructions ?? undefined,
     assignedAdminIds: parseJsonSafe<string[]>(row.assigned_admin_ids_json, []),
@@ -376,6 +458,10 @@ export interface CreateOrUpdateEventInput {
   requireApproval?: boolean;
   organizerName: string;
   organizerEmail: string;
+  primaryOrganizerUserId?: string;
+  primaryOrganizerMemberId?: string;
+  primaryOrganizerType?: EventOrganizerType;
+  coordinators?: EventCoordinatorAssignment[];
   contactInfo: string;
   instructions?: string;
   assignedAdminIds?: string[];
@@ -442,17 +528,26 @@ export async function createEventRecord(
   input: CreateOrUpdateEventInput,
   actor: UserAccount,
 ): Promise<EventRecord> {
-  if (!canCreateOrPublishEvent(actor)) {
-    throw new Error('Only authorized Super Admins can create events.');
+  if (!canCreateOrPublishEvent(actor, input.organizationId)) {
+    throw new Error('Only authorized Super Admins or scoped Organization Leads can create events.');
   }
   const db = getDb();
   seedInitialEventsAndCertificates(db, INITIAL_BUILDX_STATE);
+  if (input.organizationId?.trim()) {
+    const orgExists = db
+      .prepare('SELECT id, name FROM organizations WHERE id = ?')
+      .get(input.organizationId.trim()) as { id?: string; name?: string } | undefined;
+    if (!orgExists) {
+      throw new Error('Selected organization does not exist.');
+    }
+  }
   validateEventInput(input);
   const id = `evt-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
   const eventCode = allocateNextEventCode(db);
   const stamp = formatNowTimestamp();
   const initialStatus: EventStatus = input.publishNow ? 'Published' : 'Draft';
   const assigned = resolveAssignedAdminNames(input.assignedAdminIds ?? []);
+  const orgName = resolveOrganizationNameForEvent(input.organizationId);
 
   db.prepare(
     `INSERT INTO events (
@@ -460,11 +555,12 @@ export async function createEventRecord(
        eligible_departments_json, organization_id, association_name, eligible_branches_json, eligibility_mode, eligibility_notes,
        poster_url, poster_file_name, event_date, start_time, end_time, venue,
        registration_open_date, registration_close_date, max_capacity, require_approval,
-       organizer_name, organizer_email, contact_info, instructions,
+       organizer_name, organizer_email, primary_organizer_user_id, primary_organizer_member_id, primary_organizer_type,
+       contact_info, instructions,
        assigned_admin_ids_json, assigned_admin_names_json,
        certificate_eligibility_rule, default_certificate_template_id, custom_fields_json, reminder_config_json,
        published_at, cancelled_reason, created_by_id, created_by_name, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
   ).run(
     id,
     eventCode,
@@ -476,7 +572,7 @@ export async function createEventRecord(
     input.departmentCode?.trim() || null,
     JSON.stringify(input.eligibleDepartments ?? (input.departmentCode ? [input.departmentCode] : [])),
     input.organizationId?.trim() || null,
-    input.associationName?.trim() || null,
+    input.associationName?.trim() || orgName || null,
     JSON.stringify(input.eligibleBranches ?? []),
     input.eligibilityMode,
     input.eligibilityNotes?.trim() || null,
@@ -492,6 +588,9 @@ export async function createEventRecord(
     input.requireApproval ? 1 : 0,
     input.organizerName.trim() || actor.name,
     input.organizerEmail.trim() || actor.email,
+    input.primaryOrganizerUserId?.trim() || null,
+    input.primaryOrganizerMemberId?.trim() || null,
+    input.primaryOrganizerType || null,
     input.contactInfo.trim() || actor.email,
     input.instructions?.trim() || null,
     JSON.stringify(assigned.ids),
@@ -511,6 +610,13 @@ export async function createEventRecord(
     actor.name,
     stamp,
     stamp,
+  );
+
+  validateAndSyncEventOrganizationAndCoordinators(
+    id,
+    input.organizationId,
+    input.coordinators,
+    actor,
   );
 
   appendEventActivity(
@@ -582,6 +688,19 @@ export async function updateEventRecord(
     requireApproval: patch.requireApproval ?? existing.requireApproval,
     organizerName: patch.organizerName ?? existing.organizerName,
     organizerEmail: patch.organizerEmail ?? existing.organizerEmail,
+    primaryOrganizerUserId:
+      patch.primaryOrganizerUserId !== undefined
+        ? patch.primaryOrganizerUserId
+        : existing.primaryOrganizerUserId,
+    primaryOrganizerMemberId:
+      patch.primaryOrganizerMemberId !== undefined
+        ? patch.primaryOrganizerMemberId
+        : existing.primaryOrganizerMemberId,
+    primaryOrganizerType:
+      patch.primaryOrganizerType !== undefined
+        ? patch.primaryOrganizerType
+        : existing.primaryOrganizerType,
+    coordinators: patch.coordinators !== undefined ? patch.coordinators : existing.coordinators,
     contactInfo: patch.contactInfo ?? existing.contactInfo,
     instructions: patch.instructions !== undefined ? patch.instructions : existing.instructions,
     assignedAdminIds: patch.assignedAdminIds ?? existing.assignedAdminIds,
@@ -596,10 +715,21 @@ export async function updateEventRecord(
   validateEventInput(merged);
 
   const nextStatus = patch.status ?? existing.status;
-  if (nextStatus === 'Published' && existing.status === 'Draft' && !canCreateOrPublishEvent(actor)) {
-    throw new Error('Only Super Admin can publish draft events.');
+  if (
+    nextStatus === 'Published' &&
+    existing.status === 'Draft' &&
+    !canCreateOrPublishEvent(actor, merged.organizationId)
+  ) {
+    throw new Error('Only Super Admin or scoped Organization Lead can publish draft events.');
   }
 
+  validateAndSyncEventOrganizationAndCoordinators(
+    eventId,
+    merged.organizationId,
+    merged.coordinators,
+    actor,
+  );
+  const resolvedOrgName = resolveOrganizationNameForEvent(merged.organizationId);
   const assigned = resolveAssignedAdminNames(merged.assignedAdminIds ?? []);
   const stamp = formatNowTimestamp();
   const db = getDb();
@@ -611,7 +741,8 @@ export async function updateEventRecord(
        eligible_branches_json = ?, eligibility_mode = ?, eligibility_notes = ?,
        poster_url = ?, poster_file_name = ?, event_date = ?, start_time = ?, end_time = ?, venue = ?,
        registration_open_date = ?, registration_close_date = ?, max_capacity = ?, require_approval = ?,
-       organizer_name = ?, organizer_email = ?, contact_info = ?, instructions = ?,
+       organizer_name = ?, organizer_email = ?, primary_organizer_user_id = ?, primary_organizer_member_id = ?, primary_organizer_type = ?,
+       contact_info = ?, instructions = ?,
        assigned_admin_ids_json = ?, assigned_admin_names_json = ?,
        certificate_eligibility_rule = ?, default_certificate_template_id = ?,
        custom_fields_json = ?, reminder_config_json = ?,
@@ -626,7 +757,7 @@ export async function updateEventRecord(
     merged.departmentCode?.trim() || null,
     JSON.stringify(merged.eligibleDepartments ?? []),
     merged.organizationId?.trim() || null,
-    merged.associationName?.trim() || null,
+    merged.associationName?.trim() || resolvedOrgName || null,
     JSON.stringify(merged.eligibleBranches ?? []),
     merged.eligibilityMode,
     merged.eligibilityNotes?.trim() || null,
@@ -642,6 +773,9 @@ export async function updateEventRecord(
     merged.requireApproval ? 1 : 0,
     merged.organizerName.trim(),
     merged.organizerEmail.trim(),
+    merged.primaryOrganizerUserId?.trim() || null,
+    merged.primaryOrganizerMemberId?.trim() || null,
+    merged.primaryOrganizerType || null,
     merged.contactInfo.trim(),
     merged.instructions?.trim() || null,
     JSON.stringify(assigned.ids),
@@ -847,7 +981,7 @@ export function listEventRegistrations(
              ORDER BY registered_at DESC`,
           )
           .all(emailLower) as unknown as RegistrationRow[]);
-    return rows.map(mapRegistrationRow);
+    return rows.map((r) => sanitizeEventRegistrationForViewer(mapRegistrationRow(r), actorUser));
   }
 
   const rows = eventId
@@ -858,7 +992,7 @@ export function listEventRegistrations(
         .prepare('SELECT * FROM event_registrations ORDER BY registered_at DESC')
         .all() as unknown as RegistrationRow[]);
 
-  return rows.map(mapRegistrationRow);
+  return rows.map((r) => sanitizeEventRegistrationForViewer(mapRegistrationRow(r), actorUser));
 }
 
 export async function registerStudentForEvent(input: {
@@ -1475,7 +1609,7 @@ export async function dispatchEventNotificationsAndReminders(
 ): Promise<{ recipientCount: number; deliveryNote: string }> {
   const event = getEventById(eventId);
   if (!event) throw new Error('Event not found.');
-  if (!canManageEvent(actor, event)) {
+  if (!canManageEvent(actor, event) && !hasEventPermission(actor, event, 'send_emails')) {
     throw new Error('Permission denied to dispatch notifications for this event.');
   }
 

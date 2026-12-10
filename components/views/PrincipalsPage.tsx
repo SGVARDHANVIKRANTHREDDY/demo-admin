@@ -108,7 +108,7 @@ export function PrincipalsPage() {
       name: p.name,
       email: p.email,
       institution: p.institution,
-      phone: p.phone,
+      phone: p.phone ?? '',
       active: p.active,
     });
     setErrors({});
@@ -117,7 +117,11 @@ export function PrincipalsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const val = validatePrincipalInput(form);
+    const canSeePhone = state.currentUser?.role === 'super_admin';
+    const val = validatePrincipalInput({
+      ...form,
+      phone: !canSeePhone && editing && !form.phone.trim() ? '9999999999' : form.phone,
+    });
     if (!val.valid) {
       setErrors(val.errors);
       return;
@@ -129,7 +133,7 @@ export function PrincipalsPage() {
         name: form.name.trim(),
         email: form.email.trim(),
         institution: form.institution.trim(),
-        phone: form.phone.trim(),
+        ...(canSeePhone ? { phone: form.phone.trim() } : {}),
         active: form.active,
       });
     } else {
@@ -246,7 +250,7 @@ export function PrincipalsPage() {
                     {p.institution}
                   </TableCell>
                   <TableCell className="px-4 py-3.5 font-mono text-slate-600 tabular-nums">
-                    {p.phone}
+                    {p.phone ?? 'Restricted'}
                   </TableCell>
                   <TableCell className="px-4 py-3.5">
                     <div className="flex items-center gap-2.5">

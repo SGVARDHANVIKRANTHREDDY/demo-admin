@@ -735,6 +735,188 @@ function runMigrations(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+
+  if (!applied.has(5)) {
+    const colSet = (table: string) => {
+      const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      return new Set(rows.map((r) => r.name));
+    };
+
+    const userCols = colSet('users');
+    const orgCols = colSet('organizations');
+    const orgMemCols = colSet('organization_members');
+    const eventCols = colSet('events');
+    const certCols = colSet('certificates');
+
+    const alterStmts: string[] = [];
+    if (!userCols.has('organization_id')) alterStmts.push('ALTER TABLE users ADD COLUMN organization_id TEXT;');
+    if (!userCols.has('organization_name')) alterStmts.push('ALTER TABLE users ADD COLUMN organization_name TEXT;');
+    if (!userCols.has('domain_id')) alterStmts.push('ALTER TABLE users ADD COLUMN domain_id TEXT;');
+    if (!userCols.has('domain_name')) alterStmts.push('ALTER TABLE users ADD COLUMN domain_name TEXT;');
+
+    if (!orgCols.has('approval_status')) alterStmts.push("ALTER TABLE organizations ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'Approved';");
+
+    if (!orgMemCols.has('user_id')) alterStmts.push('ALTER TABLE organization_members ADD COLUMN user_id TEXT;');
+    if (!orgMemCols.has('leadership_role')) alterStmts.push("ALTER TABLE organization_members ADD COLUMN leadership_role TEXT NOT NULL DEFAULT 'Executive Member';");
+    if (!orgMemCols.has('domain_id')) alterStmts.push('ALTER TABLE organization_members ADD COLUMN domain_id TEXT;');
+    if (!orgMemCols.has('domain_name')) alterStmts.push('ALTER TABLE organization_members ADD COLUMN domain_name TEXT;');
+    if (!orgMemCols.has('designation')) alterStmts.push('ALTER TABLE organization_members ADD COLUMN designation TEXT;');
+    if (!orgMemCols.has('linkedin_url')) alterStmts.push('ALTER TABLE organization_members ADD COLUMN linkedin_url TEXT;');
+    if (!orgMemCols.has('approval_status')) alterStmts.push("ALTER TABLE organization_members ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'Approved';");
+    if (!orgMemCols.has('account_status')) alterStmts.push("ALTER TABLE organization_members ADD COLUMN account_status TEXT NOT NULL DEFAULT 'Not Invited';");
+    if (!orgMemCols.has('invitation_sent_at')) alterStmts.push('ALTER TABLE organization_members ADD COLUMN invitation_sent_at TEXT;');
+    if (!orgMemCols.has('submitted_by_id')) alterStmts.push('ALTER TABLE organization_members ADD COLUMN submitted_by_id TEXT;');
+    if (!orgMemCols.has('submitted_by_name')) alterStmts.push('ALTER TABLE organization_members ADD COLUMN submitted_by_name TEXT;');
+    if (!orgMemCols.has('reviewed_by_name')) alterStmts.push('ALTER TABLE organization_members ADD COLUMN reviewed_by_name TEXT;');
+    if (!orgMemCols.has('rejection_reason')) alterStmts.push('ALTER TABLE organization_members ADD COLUMN rejection_reason TEXT;');
+
+    if (!eventCols.has('primary_organizer_user_id')) alterStmts.push('ALTER TABLE events ADD COLUMN primary_organizer_user_id TEXT;');
+    if (!eventCols.has('primary_organizer_member_id')) alterStmts.push('ALTER TABLE events ADD COLUMN primary_organizer_member_id TEXT;');
+    if (!eventCols.has('primary_organizer_type')) alterStmts.push("ALTER TABLE events ADD COLUMN primary_organizer_type TEXT DEFAULT 'admin';");
+
+    if (!certCols.has('template_snapshot_json')) alterStmts.push('ALTER TABLE certificates ADD COLUMN template_snapshot_json TEXT;');
+
+    db.exec(`
+      BEGIN IMMEDIATE;
+
+      ${alterStmts.join('\n      ')}
+
+      UPDATE organization_members
+      SET leadership_role = CASE hierarchy_tier
+            WHEN 'President' THEN 'Main Lead'
+            WHEN 'Vice President' THEN 'Co-Lead'
+            WHEN 'Core Member' THEN 'Domain Lead'
+            ELSE 'Executive Member'
+          END,
+          designation = COALESCE(NULLIF(trim(designation), ''), role_title),
+          approval_status = COALESCE(NULLIF(trim(approval_status), ''), 'Approved');
+
+      CREATE TABLE IF NOT EXISTS organization_domains (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        lead_member_id TEXT,
+        lead_user_id TEXT,
+        lead_name TEXT,
+        lead_email TEXT,
+        status TEXT NOT NULL DEFAULT 'Active',
+        approval_status TEXT NOT NULL DEFAULT 'Approved',
+        submitted_by_id TEXT,
+        submitted_by_name TEXT,
+        reviewed_by_id TEXT,
+        reviewed_by_name TEXT,
+        rejection_reason TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+        UNIQUE(organization_id, name)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_org_domains_org ON organization_domains(organization_id, status);
+
+      CREATE TABLE IF NOT EXISTS organization_submissions (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL,
+        submission_type TEXT NOT NULL,
+        target_entity_id TEXT,
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        previous_payload_json TEXT,
+        proposed_payload_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Pending Approval',
+        submitted_by_id TEXT,
+        submitted_by_name TEXT NOT NULL,
+        submitted_at TEXT NOT NULL,
+        reviewed_by_id TEXT,
+        reviewed_by_name TEXT,
+        rejection_reason TEXT,
+        reviewed_at TEXT,
+        FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_org_submissions_org ON organization_submissions(organization_id, status);
+
+      CREATE TABLE IF NOT EXISTS organization_invitations (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL,
+        member_id TEXT,
+        user_id TEXT,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        leadership_role TEXT NOT NULL,
+        domain_id TEXT,
+        domain_name TEXT,
+        token_hash TEXT UNIQUE NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Pending',
+        expires_at TEXT NOT NULL,
+        invited_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        accepted_at TEXT,
+        FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_org_invitations_email ON organization_invitations(email, status);
+
+      CREATE TABLE IF NOT EXISTS organization_activities (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL,
+        actor_name TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        action TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS contact_access_logs (
+        id TEXT PRIMARY KEY,
+        viewer_user_id TEXT NOT NULL,
+        viewer_name TEXT NOT NULL,
+        viewer_role TEXT NOT NULL,
+        target_student_id TEXT,
+        target_student_email TEXT NOT NULL,
+        ticket_id TEXT,
+        context TEXT NOT NULL,
+        accessed_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_contact_access_viewer ON contact_access_logs(viewer_user_id, accessed_at);
+
+      CREATE TABLE IF NOT EXISTS event_coordinators (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        user_id TEXT,
+        member_id TEXT,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        role_label TEXT NOT NULL,
+        organizer_type TEXT NOT NULL,
+        permissions_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_event_coordinators_event ON event_coordinators(event_id);
+      CREATE INDEX IF NOT EXISTS idx_event_coordinators_user ON event_coordinators(user_id);
+
+      CREATE TABLE IF NOT EXISTS bulk_mail_column_templates (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        columns_json TEXT NOT NULL,
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      INSERT INTO schema_migrations (version, name, applied_at)
+      VALUES (5, 'org_domains_approvals_privacy_and_event_permissions', '${nowStamp()}');
+
+      COMMIT;
+    `);
+  }
 }
 
 export function allocateNextTicketNumber(db: DatabaseSync): string {
@@ -1137,6 +1319,19 @@ function seedInitialDataIfNeeded(db: DatabaseSync): void {
     db.prepare('INSERT INTO app_state_kv (key, value_json, updated_at) VALUES (?, ?, ?)').run(
       'organizations_seeded_v1',
       JSON.stringify({ seededAt: nowStamp() }),
+      nowStamp(),
+    );
+  }
+
+  const orgsUpgraded = db
+    .prepare('SELECT value_json FROM app_state_kv WHERE key = ?')
+    .get('organizations_v2_upgraded_v1') as { value_json: string } | undefined;
+
+  if (!orgsUpgraded) {
+    seedOrganizationV2Upgrade(db, state);
+    db.prepare('INSERT OR REPLACE INTO app_state_kv (key, value_json, updated_at) VALUES (?, ?, ?)').run(
+      'organizations_v2_upgraded_v1',
+      JSON.stringify({ upgradedAt: nowStamp() }),
       nowStamp(),
     );
   }
@@ -3114,6 +3309,284 @@ export function seedInitialOrganizations(db: DatabaseSync, state: BuildXState): 
     'BX-EVT',
     nextSeq,
   );
+}
+
+export function seedOrganizationV2Upgrade(db: DatabaseSync, _state: BuildXState): void {
+  void _state;
+  const stamp = nowStamp();
+
+  // 1. Ensure seeded organizations have realistic approved Domains & linked Lead/Executive roles
+  const orgs = db
+    .prepare('SELECT id, code, name FROM organizations')
+    .all() as Array<{ id: string; code: string; name: string }>;
+
+  const defaultDomainsByOrg: Record<string, Array<{ name: string; desc: string }>> = {
+    'org-gdg': [
+      { name: 'AI & ML', desc: 'Gemini API, TensorFlow, and applied machine learning labs.' },
+      { name: 'Web Development', desc: 'Next.js, Firebase Studio, and progressive web workshops.' },
+      { name: 'Cloud Computing', desc: 'Google Cloud Run, Kubernetes, and cloud certification cohorts.' },
+      { name: 'Design', desc: 'Material Design systems, Figma prototyping, and UI critiques.' },
+      { name: 'Event Management', desc: 'DevFest logistics, speaker hosting, and check-in operations.' },
+      { name: 'Content & Media', desc: 'Technical blogging, videography, and release announcements.' },
+    ],
+    'org-mlsc': [
+      { name: 'Technical', desc: 'TypeScript, .NET Core, and full-stack software engineering.' },
+      { name: 'AI/ML', desc: 'Azure OpenAI and Copilot-assisted engineering sprints.' },
+      { name: 'Cloud Computing', desc: 'Microsoft Azure containers and CI/CD automation.' },
+      { name: 'Marketing & PR', desc: 'Campus outreach and community growth.' },
+    ],
+  };
+
+  const fallbackDomains = [
+    { name: 'Technical', desc: 'Core technical sessions, architecture reviews, and mentorship.' },
+    { name: 'Web Development', desc: 'Modern full-stack web engineering and API development.' },
+    { name: 'Design', desc: 'Visual identity, UI/UX systems, and event collateral.' },
+    { name: 'Event Management', desc: 'Workshops, hackathons, and logistics coordination.' },
+  ];
+
+  const insertDomain = db.prepare(`
+    INSERT OR IGNORE INTO organization_domains (
+      id, organization_id, name, description, lead_member_id, lead_user_id, lead_name, lead_email,
+      status, approval_status, submitted_by_id, submitted_by_name, reviewed_by_id, reviewed_by_name,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'Active', 'Approved', 'usr-super-1', 'Surya', 'usr-super-1', 'Surya', ?, ?)
+  `);
+
+  for (const org of orgs) {
+    const members = db
+      .prepare('SELECT * FROM organization_members WHERE organization_id = ?')
+      .all(org.id) as Array<Record<string, unknown>>;
+
+    const domainSpecs = defaultDomainsByOrg[org.id] ?? fallbackDomains;
+    const domainLeads = members.filter(
+      (m) => m.leadership_role === 'Domain Lead' || m.hierarchy_tier === 'Core Member',
+    );
+    const executives = members.filter(
+      (m) =>
+        m.leadership_role === 'Executive Member' ||
+        m.hierarchy_tier === 'Executive' ||
+        m.hierarchy_tier === 'Member',
+    );
+
+    const createdDomains: Array<{ id: string; name: string }> = [];
+    domainSpecs.forEach((spec, idx) => {
+      const domId = `dom-${org.id}-${idx + 1}`;
+      const matchedLead = domainLeads[idx];
+      insertDomain.run(
+        domId,
+        org.id,
+        spec.name,
+        spec.desc,
+        matchedLead ? String(matchedLead.id) : null,
+        matchedLead ? String(matchedLead.name) : null,
+        matchedLead ? String(matchedLead.email) : null,
+        stamp,
+        stamp,
+      );
+      createdDomains.push({ id: domId, name: spec.name });
+
+      if (matchedLead) {
+        db.prepare(
+          `UPDATE organization_members
+           SET leadership_role = 'Domain Lead', domain_id = ?, domain_name = ?,
+               designation = ?, approval_status = 'Approved',
+               linkedin_url = COALESCE(linkedin_url, ?)
+           WHERE id = ?`,
+        ).run(
+          domId,
+          spec.name,
+          `${spec.name} Domain Lead`,
+          `https://linkedin.com/in/${String(matchedLead.name).toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+          String(matchedLead.id),
+        );
+      }
+    });
+
+    // Ensure Main Lead & Co-Lead have proper roles & LinkedIn
+    for (const m of members) {
+      const tier = String(m.hierarchy_tier ?? '');
+      if (tier === 'President') {
+        db.prepare(
+          `UPDATE organization_members
+           SET leadership_role = 'Main Lead', designation = role_title, approval_status = 'Approved',
+               linkedin_url = COALESCE(linkedin_url, ?)
+           WHERE id = ?`,
+        ).run(
+          `https://linkedin.com/in/${String(m.name).toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+          String(m.id),
+        );
+      } else if (tier === 'Vice President') {
+        db.prepare(
+          `UPDATE organization_members
+           SET leadership_role = 'Co-Lead', designation = role_title, approval_status = 'Approved',
+               linkedin_url = COALESCE(linkedin_url, ?)
+           WHERE id = ?`,
+        ).run(
+          `https://linkedin.com/in/${String(m.name).toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+          String(m.id),
+        );
+      }
+    }
+
+    // Link executives to valid domains with proper executive designations
+    executives.forEach((ex, idx) => {
+      const dom = createdDomains[idx % createdDomains.length];
+      if (!dom) return;
+      const existingTitle = String(ex.role_title ?? '');
+      const cleanDesig =
+        existingTitle && existingTitle !== 'Student Member'
+          ? existingTitle
+          : `${dom.name} Executive`;
+      db.prepare(
+        `UPDATE organization_members
+         SET hierarchy_tier = 'Executive', leadership_role = 'Executive Member',
+             domain_id = ?, domain_name = ?, designation = ?, role_title = ?,
+             approval_status = 'Approved',
+             linkedin_url = COALESCE(linkedin_url, ?)
+         WHERE id = ?`,
+      ).run(
+        dom.id,
+        dom.name,
+        cleanDesig,
+        cleanDesig,
+        `https://linkedin.com/in/${String(ex.name).toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+        String(ex.id),
+      );
+    });
+  }
+
+  // 2. Seed dedicated Organization Lead & Domain Lead user accounts (scoped to org-gdg)
+  const existingOrgLead = db
+    .prepare('SELECT id FROM users WHERE id = ?')
+    .get('usr-orglead-gdg') as { id: string } | undefined;
+
+  if (!existingOrgLead) {
+    db.prepare(
+      `INSERT INTO users (
+         id, name, email, role, title, department_code, organization_id, organization_name,
+         domain_id, domain_name, student_id, phone, active, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, 1, ?, ?)`,
+    ).run(
+      'usr-orglead-gdg',
+      'Rohan Kulkarni (GDG Main Lead)',
+      'gdglead@buildx.edu',
+      'organization_lead',
+      'Main Lead · Google Developer Groups',
+      'CSE',
+      'org-gdg',
+      'Google Developer Groups',
+      'BX2024CS101',
+      '+91 98450 31001',
+      stamp,
+      stamp,
+    );
+  }
+
+  const existingDomLead = db
+    .prepare('SELECT id FROM users WHERE id = ?')
+    .get('usr-domlead-gdg') as { id: string } | undefined;
+
+  if (!existingDomLead) {
+    db.prepare(
+      `INSERT INTO users (
+         id, name, email, role, title, department_code, organization_id, organization_name,
+         domain_id, domain_name, student_id, phone, active, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+    ).run(
+      'usr-domlead-gdg',
+      'Niharika Verma (GDG AI Domain Lead)',
+      'aidomainlead@buildx.edu',
+      'domain_lead',
+      'Domain Lead · AI & ML',
+      'CSM',
+      'org-gdg',
+      'Google Developer Groups',
+      'dom-org-gdg-1',
+      'AI & ML',
+      'BX2024AM042',
+      '+91 98450 31002',
+      stamp,
+      stamp,
+    );
+  }
+
+  // 3. Seed one realistic pending Organization Submission for Super Admin Approval Queue
+  const existingSub = db
+    .prepare('SELECT COUNT(*) AS cnt FROM organization_submissions')
+    .get() as { cnt: number };
+
+  if (existingSub.cnt === 0) {
+    db.prepare(
+      `INSERT INTO organization_submissions (
+         id, organization_id, submission_type, target_entity_id, title, summary,
+         previous_payload_json, proposed_payload_json, status,
+         submitted_by_id, submitted_by_name, submitted_at
+       ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, 'Pending Approval', ?, ?, ?)`,
+    ).run(
+      'osub-seed-1',
+      'org-gdg',
+      'domain_create',
+      'Create Domain: Robotics & Edge AI',
+      'Proposed new technical domain for autonomous edge-AI prototyping.',
+      JSON.stringify({
+        name: 'Robotics & Edge AI',
+        description: 'TinyML, ROS2, and embedded edge inference workshops.',
+        status: 'Active',
+      }),
+      'usr-orglead-gdg',
+      'Rohan Kulkarni (GDG Main Lead)',
+      stamp,
+    );
+  }
+
+  // 4. Seed default Bulk Mail Column Templates
+  const existingCols = db
+    .prepare('SELECT COUNT(*) AS cnt FROM bulk_mail_column_templates')
+    .get() as { cnt: number };
+
+  if (existingCols.cnt === 0) {
+    const insertColTpl = db.prepare(`
+      INSERT INTO bulk_mail_column_templates (
+        id, name, description, columns_json, created_by_id, created_by_name, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    insertColTpl.run(
+      'bmct-org-exec',
+      'Organization Executive Appointment Format',
+      'Standard schema for executive member onboarding and appointment emails.',
+      JSON.stringify([
+        { key: 'name', label: 'Participant Name', required: true, order: 0 },
+        { key: 'email', label: 'Email Address', required: true, order: 1 },
+        { key: 'roll_number', label: 'Roll Number', required: false, order: 2 },
+        { key: 'organization', label: 'Organization Name', required: false, isCustom: true, order: 3 },
+        { key: 'domain', label: 'Domain', required: false, isCustom: true, order: 4 },
+        { key: 'designation', label: 'Designation', required: false, isCustom: true, order: 5 },
+      ]),
+      'usr-super-1',
+      'Surya',
+      stamp,
+      stamp,
+    );
+
+    insertColTpl.run(
+      'bmct-event-outreach',
+      'Event Participant Outreach Format',
+      'Configured template for workshop, technical event, and hackathon communications.',
+      JSON.stringify([
+        { key: 'name', label: 'Participant Name', required: true, order: 0 },
+        { key: 'email', label: 'Email Address', required: true, order: 1 },
+        { key: 'roll_number', label: 'Roll Number', required: false, order: 2 },
+        { key: 'department', label: 'Department', required: false, order: 3 },
+        { key: 'organization', label: 'Organization Name', required: false, isCustom: true, order: 4 },
+        { key: 'event_name', label: 'Event Name', required: false, isCustom: true, order: 5 },
+      ]),
+      'usr-super-1',
+      'Surya',
+      stamp,
+      stamp,
+    );
+  }
 }
 
 

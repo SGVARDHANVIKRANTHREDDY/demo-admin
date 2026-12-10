@@ -1,5 +1,6 @@
 import type {
   AuditActorRole,
+  EventManagerPermission,
   EventRecord,
   EventTask,
   PermissionScope,
@@ -24,6 +25,10 @@ export function roleIdToAuditRole(role: RoleId): AuditActorRole {
       return 'Principal';
     case 'hod':
       return 'HOD';
+    case 'organization_lead':
+      return 'Organization Lead';
+    case 'domain_lead':
+      return 'Domain Lead';
     case 'student':
     default:
       return 'Student';
@@ -358,12 +363,66 @@ export function isAssignedEventAdmin(user: UserAccount, event: EventRecord): boo
   );
 }
 
+export function hasEventPermission(
+  user: UserAccount,
+  event: EventRecord,
+  permission: EventManagerPermission,
+): boolean {
+  if (!user.active) return false;
+  if (user.role === 'super_admin') return true;
+  if (user.role === 'student' || user.role === 'principal' || user.role === 'hod') return false;
+
+  if (
+    event.createdById === user.id ||
+    event.primaryOrganizerUserId === user.id ||
+    event.organizerEmail.trim().toLowerCase() === user.email.trim().toLowerCase()
+  ) {
+    return true;
+  }
+
+  const coordinator = (event.coordinators ?? []).find(
+    (c) =>
+      (c.userId && c.userId === user.id) ||
+      c.email.trim().toLowerCase() === user.email.trim().toLowerCase(),
+  );
+  if (coordinator && coordinator.permissions.includes(permission)) {
+    return true;
+  }
+
+  if (user.role === 'admin' && event.assignedAdminIds.includes(user.id)) {
+    return true;
+  }
+
+  return false;
+}
+
 export function canViewEvent(user: UserAccount, event: EventRecord): boolean {
   if (!user.active) return false;
   if (user.role === 'super_admin') return true;
 
   if (user.role === 'admin') {
-    return isAssignedEventAdmin(user, event) || event.status === 'Published' || event.status === 'Completed' || event.status === 'Ongoing';
+    return (
+      isAssignedEventAdmin(user, event) ||
+      hasEventPermission(user, event, 'view_reports') ||
+      event.status === 'Published' ||
+      event.status === 'Completed' ||
+      event.status === 'Ongoing'
+    );
+  }
+
+  if (user.role === 'organization_lead' || user.role === 'domain_lead') {
+    const sameOrg = Boolean(user.organizationId && event.organizationId === user.organizationId);
+    const isCoord = (event.coordinators ?? []).some(
+      (c) => c.userId === user.id || c.email.trim().toLowerCase() === user.email.trim().toLowerCase(),
+    );
+    return (
+      sameOrg ||
+      isCoord ||
+      event.primaryOrganizerUserId === user.id ||
+      event.status === 'Published' ||
+      event.status === 'Ongoing' ||
+      event.status === 'Completed'
+    );
   }
 
   if (user.role === 'principal') {
@@ -388,15 +447,22 @@ export function canViewEvent(user: UserAccount, event: EventRecord): boolean {
   return false;
 }
 
-export function canCreateOrPublishEvent(user: UserAccount): boolean {
-  return user.active && user.role === 'super_admin';
+export function canCreateOrPublishEvent(user: UserAccount, organizationId?: string | null): boolean {
+  if (!user.active) return false;
+  if (user.role === 'super_admin') return true;
+  if (user.role === 'organization_lead' && organizationId && user.organizationId === organizationId) {
+    return true;
+  }
+  return false;
 }
 
 export function canManageEvent(user: UserAccount, event: EventRecord): boolean {
   if (!user.active) return false;
   if (user.role === 'super_admin') return true;
-  if (user.role === 'admin') return isAssignedEventAdmin(user, event);
-  return false;
+  return (
+    hasEventPermission(user, event, 'edit_event') ||
+    hasEventPermission(user, event, 'manage_posters')
+  );
 }
 
 export function canManageEventRegistrationsAndAttendance(
@@ -405,13 +471,28 @@ export function canManageEventRegistrationsAndAttendance(
 ): boolean {
   if (!user.active) return false;
   if (user.role === 'super_admin') return true;
-  if (user.role === 'admin') return isAssignedEventAdmin(user, event);
-  return false;
+  return (
+    hasEventPermission(user, event, 'manage_registrations') ||
+    hasEventPermission(user, event, 'manage_attendance')
+  );
 }
 
 export function canManageEventTasks(user: UserAccount, event: EventRecord): boolean {
-  void event;
-  return user.active && user.role === 'super_admin';
+  if (!user.active) return false;
+  if (user.role === 'super_admin') return true;
+  if (
+    user.role === 'organization_lead' &&
+    user.organizationId &&
+    event.organizationId === user.organizationId
+  ) {
+    return true;
+  }
+  return (event.coordinators ?? []).some(
+    (c) =>
+      ((c.userId && c.userId === user.id) ||
+        c.email.trim().toLowerCase() === user.email.trim().toLowerCase()) &&
+      c.permissions.includes('edit_event'),
+  );
 }
 
 export function canUpdateEventTask(
@@ -419,17 +500,22 @@ export function canUpdateEventTask(
   task: EventTask,
   event?: EventRecord | null,
 ): boolean {
-  void event;
   if (!user.active) return false;
   if (user.role === 'super_admin') return true;
-  if (user.role === 'admin') {
+  if (event && hasEventPermission(user, event, 'edit_event')) return true;
+  if (user.role === 'admin' || user.role === 'organization_lead' || user.role === 'domain_lead') {
     return task.assignedAdminId === user.id;
   }
   return false;
 }
 
 export function canManageCertificateTemplates(user: UserAccount): boolean {
-  return user.active && (user.role === 'super_admin' || user.role === 'admin');
+  return (
+    user.active &&
+    (user.role === 'super_admin' ||
+      user.role === 'admin' ||
+      user.role === 'organization_lead')
+  );
 }
 
 export function canGenerateCertificatesForEvent(
@@ -438,10 +524,10 @@ export function canGenerateCertificatesForEvent(
 ): boolean {
   if (!user.active) return false;
   if (user.role === 'super_admin') return true;
-  if (user.role === 'admin') {
-    return event ? isAssignedEventAdmin(user, event) : true;
+  if (event) {
+    return hasEventPermission(user, event, 'generate_certificates');
   }
-  return false;
+  return user.role === 'admin' || user.role === 'organization_lead';
 }
 
 export function canManageImports(user: UserAccount): boolean {
@@ -452,7 +538,50 @@ export function canViewOrganizations(user: UserAccount): boolean {
   return Boolean(user.active);
 }
 
+export function canViewOrganization(user: UserAccount, organizationId: string): boolean {
+  if (!user.active) return false;
+  if (user.role === 'organization_lead' || user.role === 'domain_lead') {
+    return user.organizationId === organizationId;
+  }
+  return true;
+}
+
+export function canCreateOrganization(user: UserAccount): boolean {
+  return Boolean(user.active && user.role === 'super_admin');
+}
+
 export function canManageOrganizations(user: UserAccount): boolean {
-  return Boolean(user.active && (user.role === 'super_admin' || user.role === 'admin'));
+  return Boolean(
+    user.active &&
+      (user.role === 'super_admin' ||
+        user.role === 'admin' ||
+        user.role === 'organization_lead'),
+  );
+}
+
+export function canManageOrganizationDirect(user: UserAccount, organizationId?: string): boolean {
+  void organizationId;
+  return Boolean(user.active && user.role === 'super_admin');
+}
+
+export function canSubmitOrganizationChanges(user: UserAccount, organizationId: string): boolean {
+  if (!user.active) return false;
+  if (user.role === 'super_admin') return true;
+  if (user.role === 'organization_lead') {
+    return user.organizationId === organizationId;
+  }
+  return false;
+}
+
+export function canManageOrganizationDomains(user: UserAccount, organizationId: string): boolean {
+  return canSubmitOrganizationChanges(user, organizationId);
+}
+
+export function canApproveOrganizationSubmissions(user: UserAccount): boolean {
+  return Boolean(user.active && user.role === 'super_admin');
+}
+
+export function canSendOfficialOrganizationEmails(user: UserAccount): boolean {
+  return Boolean(user.active && user.role === 'super_admin');
 }
 

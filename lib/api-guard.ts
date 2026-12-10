@@ -10,7 +10,11 @@ export function guardMutation(req: NextRequest): NextResponse | null {
   if (session.signedOut || !session.user) {
     return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
   }
-  if (session.user.role === 'student') {
+  if (
+    session.user.role === 'student' ||
+    session.user.role === 'organization_lead' ||
+    session.user.role === 'domain_lead'
+  ) {
     return NextResponse.json({ error: 'Insufficient permissions.' }, { status: 403 });
   }
   return null;
@@ -21,7 +25,11 @@ export function guardRead(req: NextRequest): NextResponse | null {
   if (session.signedOut || !session.user) {
     return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
   }
-  if (session.user.role === 'student') {
+  if (
+    session.user.role === 'student' ||
+    session.user.role === 'organization_lead' ||
+    session.user.role === 'domain_lead'
+  ) {
     return NextResponse.json({ error: 'Insufficient permissions.' }, { status: 403 });
   }
   return null;
@@ -60,4 +68,14 @@ export function requireAuth(
   }
 
   return { user: session.user, errorResponse: null };
+}
+
+export function requireStaffAuth(
+  req: NextRequest,
+  options?: { requireOrigin?: boolean },
+) {
+  return requireAuth(req, {
+    requireOrigin: options?.requireOrigin,
+    allowedRoles: ['super_admin', 'admin', 'principal', 'hod'],
+  });
 }

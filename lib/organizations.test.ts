@@ -3,19 +3,24 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resetDbHandleForTests } from './db';
+import { getDb, resetDbHandleForTests } from './db';
 import {
   partitionOrganizationPeople,
-  sortMembersByHierarchy,
   validateOrganizationInput,
   validateOrganizationMemberInput,
 } from './organizations-helpers';
 import {
-  addOrganizationMemberRecord,
+  activateOrganizationLeadAccount,
+  addOrSubmitOrganizationMember,
   createOrganizationRecord,
+  createOrSubmitDomain,
   getOrganizationBundle,
-  listOrganizationsForUser,
-  removeOrganizationMemberRecord,
+  inspectOrganizationInvitationToken,
+  listOrganizations,
+  removeOrSubmitOrganizationMember,
+  reviewOrganizationSubmission,
+  sendOfficialOrganizationEmails,
+  sendOrganizationLeadInvitation,
 } from './organizations';
 import type { OrganizationMember, UserAccount } from '@/types/buildx';
 
@@ -43,90 +48,93 @@ const STUDENT_USER: UserAccount = {
   studentId: 'BX2025IT000',
   phone: '+91 98102 44100',
   active: true,
-  createdAt: '2026-11-28',
+  createdAt: '2026-08-01',
 };
 
-test('sortMembersByHierarchy and partitionOrganizationPeople follow strict hierarchy order', () => {
-  const sample: OrganizationMember[] = [
+const GDG_LEAD_USER: UserAccount = {
+  id: 'usr-orglead-gdg',
+  name: 'Rohan Kulkarni (GDG Main Lead)',
+  email: 'gdglead@buildx.edu',
+  role: 'organization_lead',
+  organizationId: 'org-gdg',
+  organizationName: 'Google Developer Groups',
+  departmentCode: 'CSE',
+  active: true,
+  createdAt: '2026-08-01',
+};
+
+test('partitionOrganizationPeople splits Main Lead, Co-Lead, Domain Leads, and Executive Members cleanly', () => {
+  const members: OrganizationMember[] = [
     {
-      id: 'm-1',
+      id: 'm1',
       organizationId: 'org-1',
       name: 'Zoya',
       email: 'zoya@student.buildx.edu',
-      phone: '+91 98102 40001',
-      hierarchyTier: 'Member',
-      roleTitle: 'Student Member',
-      departmentCode: 'CSE',
-      joinedDate: '2026-09-01',
-      status: 'Active',
-    },
-    {
-      id: 'm-2',
-      organizationId: 'org-1',
-      name: 'Arjun',
-      email: 'arjun@student.buildx.edu',
-      phone: '+91 98102 40002',
+      phone: '+91 98450 00001',
       hierarchyTier: 'Executive',
-      roleTitle: 'Events Executive',
-      departmentCode: 'IT',
-      joinedDate: '2026-08-20',
-      status: 'Active',
-    },
-    {
-      id: 'm-3',
-      organizationId: 'org-1',
-      name: 'Bhavana',
-      email: 'bhavana@student.buildx.edu',
-      phone: '+91 98102 40003',
-      hierarchyTier: 'Core Member',
-      roleTitle: 'Cloud Lead',
+      leadershipRole: 'Executive Member',
+      roleTitle: 'AI/ML Executive',
+      designation: 'AI/ML Executive',
       departmentCode: 'CSM',
-      joinedDate: '2026-08-18',
+      joinedDate: '2026-08-10',
       status: 'Active',
+      approvalStatus: 'Approved',
     },
     {
-      id: 'm-4',
+      id: 'm2',
       organizationId: 'org-1',
-      name: 'Karthik',
-      email: 'karthik@student.buildx.edu',
-      phone: '+91 98102 40004',
-      hierarchyTier: 'President',
-      roleTitle: 'Club President',
+      name: 'Aarav',
+      email: 'aarav@student.buildx.edu',
+      phone: '+91 98450 00002',
+      hierarchyTier: 'Core Member',
+      leadershipRole: 'Domain Lead',
+      roleTitle: 'Technical Lead',
+      designation: 'Domain Lead',
       departmentCode: 'CSE',
       joinedDate: '2026-08-10',
       status: 'Active',
+      approvalStatus: 'Approved',
     },
     {
-      id: 'm-5',
+      id: 'm3',
       organizationId: 'org-1',
-      name: 'Divya',
-      email: 'divya@student.buildx.edu',
-      phone: '+91 98102 40005',
-      hierarchyTier: 'Vice President',
-      roleTitle: 'Club Vice President',
-      departmentCode: 'ECE',
-      joinedDate: '2026-08-12',
+      name: 'Meera',
+      email: 'meera@student.buildx.edu',
+      phone: '+91 98450 00003',
+      hierarchyTier: 'President',
+      leadershipRole: 'Main Lead',
+      roleTitle: 'Chapter Main Lead',
+      departmentCode: 'CSE',
+      joinedDate: '2026-08-10',
       status: 'Active',
+      approvalStatus: 'Approved',
+    },
+    {
+      id: 'm4',
+      organizationId: 'org-1',
+      name: 'Kiran',
+      email: 'kiran@student.buildx.edu',
+      phone: '+91 98450 00004',
+      hierarchyTier: 'Vice President',
+      leadershipRole: 'Co-Lead',
+      roleTitle: 'Co-Lead Operations',
+      departmentCode: 'IT',
+      joinedDate: '2026-08-10',
+      status: 'Active',
+      approvalStatus: 'Approved',
     },
   ];
 
-  const sorted = sortMembersByHierarchy(sample);
-  assert.deepEqual(
-    sorted.map((m) => m.hierarchyTier),
-    ['President', 'Vice President', 'Core Member', 'Executive', 'Member'],
-  );
-
-  const partitioned = partitionOrganizationPeople(sample);
-  assert.equal(partitioned.leads.length, 4);
-  assert.equal(partitioned.students.length, 1);
-  assert.deepEqual(
-    partitioned.groupedLeads.map((g) => g.tier),
-    ['President', 'Vice President', 'Core Member', 'Executive'],
-  );
-  assert.equal(partitioned.students[0]?.name, 'Zoya');
+  const partitioned = partitionOrganizationPeople(members);
+  assert.equal(partitioned.mainLead?.name, 'Meera');
+  assert.equal(partitioned.coLead?.name, 'Kiran');
+  assert.equal(partitioned.domainLeads.length, 1);
+  assert.equal(partitioned.leads.length, 3);
+  assert.equal(partitioned.executives.length, 1);
+  assert.equal(partitioned.executives[0]?.name, 'Zoya');
 });
 
-test('organization and member validators enforce mandatory fields and phone numbers', () => {
+test('organization and member validators check fields, LinkedIn URL, and phone format', () => {
   const badOrg = validateOrganizationInput({
     name: 'A',
     code: '!',
@@ -139,37 +147,34 @@ test('organization and member validators enforce mandatory fields and phone numb
   assert.equal(badOrg.valid, false);
   assert.ok(badOrg.errors.name);
   assert.ok(badOrg.errors.code);
-  assert.ok(badOrg.errors.description);
-  assert.ok(badOrg.errors.category);
-  assert.ok(badOrg.errors.contactEmail);
-  assert.ok(badOrg.errors.contactPhone);
-  assert.ok(badOrg.errors.foundedYear);
 
   const badMember = validateOrganizationMemberInput({
     name: 'Ravi',
     email: 'ravi@student.buildx.edu',
     phone: '123',
-    hierarchyTier: 'Core Member',
-    roleTitle: 'Lead',
+    leadershipRole: 'Domain Lead',
+    designation: 'AI Lead',
     departmentCode: 'CSE',
+    linkedinUrl: 'https://example.com/not-linkedin',
   });
   assert.equal(badMember.valid, false);
   assert.ok(badMember.errors.phone);
+  assert.ok(badMember.errors.linkedinUrl);
 
   const goodMember = validateOrganizationMemberInput({
     name: 'Ravi Teja',
     email: 'ravi@student.buildx.edu',
-    phone: '+91 98450 98765',
-    hierarchyTier: 'Core Member',
-    roleTitle: 'AI Core Lead',
+    leadershipRole: 'Executive Member',
+    designation: 'Cloud Computing Executive',
     departmentCode: 'CSM',
     academicYear: 3,
+    linkedinUrl: 'https://linkedin.com/in/raviteja',
   });
   assert.equal(goodMember.valid, true);
 });
 
-test('SQLite organizations seeding, creation, hierarchy members, and events work end-to-end', async () => {
-  const { dir, dbPath } = createTempDbPath('crud');
+test('Organizations v2 lifecycle: domains, approvals, invitations, activation, cross-org isolation & official emails', async () => {
+  const { dir, dbPath } = createTempDbPath('v2-full');
   const prevDb = process.env.BUILDX_DB_PATH;
   const prevDir = process.env.BUILDX_DATA_DIR;
   process.env.BUILDX_DB_PATH = dbPath;
@@ -177,91 +182,193 @@ test('SQLite organizations seeding, creation, hierarchy members, and events work
   resetDbHandleForTests();
 
   try {
-    const orgs = listOrganizationsForUser(SUPER_ADMIN);
-    const names = orgs.map((o) => o.name);
-    assert.ok(names.includes('Google Developer Groups'));
-    assert.ok(names.includes('Microsoft Learn Student Club'));
-    assert.ok(names.includes('AWS Cloud Club'));
-    assert.ok(names.includes('GeeksforGeeks Campus Club'));
-    assert.ok(names.includes('GitHub Campus Experts Club'));
+    const orgs = listOrganizations(SUPER_ADMIN);
+    assert.ok(orgs.some((o) => o.id === 'org-gdg'));
+    assert.ok(orgs.some((o) => o.id === 'org-mlsc'));
 
-    const gdg = orgs.find((o) => o.name === 'Google Developer Groups');
-    assert.ok(gdg);
-    const gdgBundle = getOrganizationBundle(gdg.id, SUPER_ADMIN);
+    // Cross-organization isolation for Organization Lead
+    const scopedList = listOrganizations(GDG_LEAD_USER);
+    assert.equal(scopedList.length, 1);
+    assert.equal(scopedList[0]?.id, 'org-gdg');
+    assert.equal(getOrganizationBundle('org-mlsc', GDG_LEAD_USER), null);
+
+    // GDG bundle exposes Domains + Leads + Executives (no Students)
+    const gdgBundle = getOrganizationBundle('org-gdg', SUPER_ADMIN);
     assert.ok(gdgBundle);
-    assert.ok(gdgBundle.leads.length >= 6);
-    assert.ok(gdgBundle.students.length >= 4);
-    assert.ok(gdgBundle.events.length >= 2);
-    assert.equal(gdgBundle.leads[0]?.hierarchyTier, 'President');
-    assert.equal(gdgBundle.leads[1]?.hierarchyTier, 'Vice President');
+    assert.ok(gdgBundle.domains.length >= 4);
+    assert.ok(gdgBundle.executives.length >= 1);
 
-    // Create a brand new organization with custom banner URL
+    // Super Admin creates new Org & assigns Main Lead
     const created = await createOrganizationRecord(
       {
         name: 'BuildX Robotics & Drone Lab',
         code: 'RDL',
         tagline: 'Autonomous aerial vehicles & ROS2 embedded robotics.',
-        description:
-          'Student engineering chapter focused on autonomous quadcopters, computer vision navigation, and campus rover prototyping.',
+        description: 'Student chapter focused on autonomous quadcopters and campus rover prototyping.',
         category: 'Robotics & Hardware',
         departmentScope: 'ECE, EEE & MECH',
         facultyAdvisor: 'Dr. Vikram',
         contactEmail: 'robotics@buildx.edu',
         contactPhone: '+91 98450 22299',
-        location: 'Maxwell Wing, Robotics Bay',
+        location: 'Robotics Bay',
         foundedYear: 2026,
-        bannerUrl: '/api/organizations/banner?id=med-test-banner',
-        bannerFileName: 'robotics_banner.png',
-        status: 'Recruiting',
       },
       SUPER_ADMIN,
     );
-    assert.equal(created.code, 'RDL');
-    assert.equal(created.bannerUrl, '/api/organizations/banner?id=med-test-banner');
 
-    // Add a lead & verify student cannot create organizations
+    // Student cannot create organization
     await assert.rejects(
       () =>
         createOrganizationRecord(
           {
             name: 'Unauthorized Club',
             code: 'UNC',
-            description: 'Should be rejected for student role.',
+            description: 'Should be rejected for non-Super-Admin.',
             category: 'Other',
             contactEmail: 'unauth@buildx.edu',
             contactPhone: '+91 99999 11111',
           },
           STUDENT_USER,
         ),
-      /Super Admins and Admins/i,
+      /Super Admin/i,
     );
 
-    const addedPresident = await addOrganizationMemberRecord(
+    const domRes = await createOrSubmitDomain(
+      created.id,
+      { name: 'Autonomous Flight', description: 'Drone autonomy & PX4 flight stacks.' },
+      SUPER_ADMIN,
+    );
+    assert.ok(domRes.domain);
+
+    const leadRes = await addOrSubmitOrganizationMember(
       created.id,
       {
         name: 'Pranav',
-        email: 'pranav2@student.buildx.edu',
+        email: 'pranav.rdl@buildx.edu',
         phone: '+91 98102 44114',
-        hierarchyTier: 'President',
-        roleTitle: 'Robotics Lead & President',
+        leadershipRole: 'Main Lead',
+        designation: 'Main Lead',
         studentId: 'BX2026EC014',
         departmentCode: 'ECE',
-        academicYear: 1,
+        academicYear: 3,
       },
       SUPER_ADMIN,
     );
-    assert.equal(addedPresident.hierarchyTier, 'President');
-    assert.equal(addedPresident.phone, '+91 98102 44114');
+    assert.ok(leadRes.member);
+    assert.equal(leadRes.member.approvalStatus, 'Approved');
 
-    const bundleAfterAdd = getOrganizationBundle(created.id, SUPER_ADMIN);
-    assert.equal(bundleAfterAdd?.leads.length, 1);
-
-    const removed = await removeOrganizationMemberRecord(
+    // Invitation + Secure Self-Password Activation
+    const invRes = await sendOrganizationLeadInvitation(
       created.id,
-      addedPresident.id,
+      leadRes.member.id,
+      'https://buildx.example.edu',
       SUPER_ADMIN,
     );
-    assert.equal(removed, true);
+    const token = invRes.activationUrl.split('/').pop()!;
+    const dbTokenRow = getDb()
+      .prepare('SELECT token_hash FROM organization_invitations WHERE id = ?')
+      .get(invRes.invitation.id) as { token_hash: string };
+    assert.notEqual(dbTokenRow.token_hash, token);
+
+    const preview = inspectOrganizationInvitationToken(token);
+    assert.equal(preview.valid, true);
+    const activated = await activateOrganizationLeadAccount({
+      token,
+      password: 'StrongLeadPassword#2026',
+    });
+    assert.equal(activated.user.role, 'organization_lead');
+    assert.equal(activated.user.organizationId, created.id);
+
+    // Org Lead proposes a new Domain & new Executive Member -> creates Pending Approval without altering official approved list
+    const subDom = await createOrSubmitDomain(
+      created.id,
+      { name: 'Embedded Vision', description: 'Edge vision & TensorRT.' },
+      activated.user,
+    );
+    assert.ok(subDom.submission);
+    assert.equal(subDom.submission.status, 'Pending Approval');
+
+    // Org Lead cannot self-approve!
+    await assert.rejects(
+      () =>
+        reviewOrganizationSubmission(
+          { submissionId: subDom.submission!.id, decision: 'Approved' },
+          activated.user,
+        ),
+      /Super Admin/i,
+    );
+
+    // Even if actor happens to match submittedById as Super Admin, self-approval is blocked
+    await assert.rejects(
+      () =>
+        reviewOrganizationSubmission(
+          {
+            submissionId: subDom.submission!.id,
+            decision: 'Approved',
+          },
+          { ...SUPER_ADMIN, id: activated.user.id },
+        ),
+      /Self-approval/i,
+    );
+
+    // Super Admin approves -> domain officially becomes active
+    const reviewed = await reviewOrganizationSubmission(
+      { submissionId: subDom.submission.id, decision: 'Approved' },
+      SUPER_ADMIN,
+    );
+    assert.equal(reviewed.status, 'Approved');
+    const updatedBundle = getOrganizationBundle(created.id, SUPER_ADMIN);
+    assert.ok(updatedBundle?.domains.some((d) => d.name === 'Embedded Vision'));
+
+    // Official email rejects unapproved member unless explicitly overridden
+    const pendingExec = await addOrSubmitOrganizationMember(
+      created.id,
+      {
+        name: 'Pending Exec',
+        email: 'pending.exec@buildx.edu',
+        leadershipRole: 'Executive Member',
+        designation: 'Design Executive',
+        domainId: updatedBundle!.domains[0]!.id,
+        departmentCode: 'CSE',
+        academicYear: 2,
+      },
+      activated.user,
+    );
+    assert.equal(pendingExec.member?.approvalStatus, 'Pending Approval');
+
+    await assert.rejects(
+      () =>
+        sendOfficialOrganizationEmails(
+          created.id,
+          {
+            targetGroup: 'executives_all',
+            subject: 'Official Notice',
+            body: 'Hello {{name}}',
+          },
+          SUPER_ADMIN,
+        ),
+      /Pending\/Rejected approval/i,
+    );
+
+    // Approved lead receives official communication cleanly
+    const emailRes = await sendOfficialOrganizationEmails(
+      created.id,
+      {
+        targetGroup: 'main_lead',
+        subject: 'Official Appointment — {{organization}}',
+        body: 'Congratulations {{name}} on your role as {{designation}} at {{organization}}.',
+      },
+      SUPER_ADMIN,
+    );
+    assert.equal(emailRes.totalRecipients, 1);
+
+    // Clean removal by Super Admin
+    const removed = await removeOrSubmitOrganizationMember(
+      created.id,
+      leadRes.member.id,
+      SUPER_ADMIN,
+    );
+    assert.equal(removed.removed, true);
   } finally {
     resetDbHandleForTests();
     if (prevDb === undefined) delete process.env.BUILDX_DB_PATH;

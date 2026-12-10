@@ -219,6 +219,7 @@ const ALLOWED_MEDIA_MIME: Record<string, string> = {
   jpeg: 'image/jpeg',
   webp: 'image/webp',
   pdf: 'application/pdf',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
 function getPrivateMediaBaseDir(): string {
@@ -235,14 +236,18 @@ export async function savePrivateMediaAsset(input: {
   mimeType: string;
   buffer: Buffer;
   allowPdf?: boolean;
+  allowPptx?: boolean;
 }): Promise<EmailAttachmentMeta> {
   const cleanName = sanitizeAttachmentFileName(input.fileName);
   const ext = cleanName.split('.').pop()?.toLowerCase() ?? '';
   if (!ALLOWED_MEDIA_MIME[ext]) {
-    throw new Error('Only PNG, JPG, JPEG, WEBP, or PDF files are permitted.');
+    throw new Error('Only PNG, JPG, JPEG, WEBP, PDF, or PPTX files are permitted.');
   }
   if (ext === 'pdf' && !input.allowPdf) {
     throw new Error('Only PNG, JPG, JPEG, or WEBP image files are permitted.');
+  }
+  if (ext === 'pptx' && !input.allowPptx) {
+    throw new Error('PPTX uploads are not enabled for this asset endpoint.');
   }
   if (input.buffer.byteLength <= 0 || input.buffer.byteLength > MAX_MEDIA_ASSET_BYTES) {
     throw new Error('File must be between 1 byte and 12 MB.');
@@ -258,6 +263,9 @@ export async function savePrivateMediaAsset(input: {
   } else if (ext === 'pdf') {
     const isPdf = input.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
     if (!isPdf) throw new Error('Uploaded file is not a valid PDF document.');
+  } else if (ext === 'pptx') {
+    const isZip = input.buffer.length >= 4 && input.buffer.readUInt32LE(0) === 0x04034b50;
+    if (!isZip) throw new Error('Uploaded file is not a valid PowerPoint (.pptx) archive.');
   }
 
   const baseDir = getPrivateMediaBaseDir();

@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/api-guard';
-import { listActiveAssignees } from '@/lib/auth';
+import { listActiveAssignees, listAssignableEventCoordinators } from '@/lib/auth';
 import {
   getEventDetailBundle,
   updateEventRecord,
   type CreateOrUpdateEventInput,
 } from '@/lib/events';
 import { canManageEvent } from '@/lib/permissions';
+import { sanitizeUserAccountForViewer } from '@/lib/privacy';
 import type { EventStatus } from '@/types/buildx';
 
 export const dynamic = 'force-dynamic';
@@ -27,8 +28,16 @@ export async function GET(
   return NextResponse.json({
     ...bundle,
     assignableAdmins:
-      auth.user.role === 'super_admin' || auth.user.role === 'admin'
-        ? listActiveAssignees()
+      auth.user.role === 'super_admin' ||
+      auth.user.role === 'admin' ||
+      auth.user.role === 'organization_lead'
+        ? listActiveAssignees().map((u) => sanitizeUserAccountForViewer(u, auth.user))
+        : [],
+    assignableCoordinators:
+      auth.user.role === 'super_admin' ||
+      auth.user.role === 'admin' ||
+      auth.user.role === 'organization_lead'
+        ? listAssignableEventCoordinators().map((u) => sanitizeUserAccountForViewer(u, auth.user))
         : [],
   });
 }
