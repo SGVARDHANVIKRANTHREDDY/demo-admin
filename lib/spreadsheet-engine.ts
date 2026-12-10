@@ -1,4 +1,5 @@
 import zlib from 'node:zlib';
+import { buildZipArchive } from '@/lib/zip-builder';
 import type {
   SpreadsheetParseResult,
   SpreadsheetWorksheetData,
@@ -377,4 +378,82 @@ export function parseSpreadsheetBuffer(
   }
 
   throw new Error('Unsupported file format. Please upload an .xlsx or .csv file.');
+}
+
+function escapeXmlCell(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function indexToColLetters(index: number): string {
+  let n = index + 1;
+  let letters = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    letters = String.fromCharCode(65 + rem) + letters;
+    n = Math.floor((n - 1) / 26);
+  }
+  return letters || 'A';
+}
+
+export function buildXlsxBufferFromRows(
+  rows: string[][],
+  sheetName = 'Recipients Template',
+): Buffer {
+  const safeSheet = sheetName.replace(/[\[\]*?/\\:]/g, '').slice(0, 31) || 'Sheet1';
+
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>`;
+
+  const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="${escapeXmlCell(safeSheet)}" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>`;
+
+  const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+</Relationships>`;
+
+  const rowXml = rows
+    .map((row, rowIdx) => {
+      const rNum = rowIdx + 1;
+      const cellsXml = row
+        .map((cell, colIdx) => {
+          const ref = `${indexToColLetters(colIdx)}${rNum}`;
+          return `<c r="${ref}" t="inlineStr"><is><t>${escapeXmlCell(String(cell ?? ''))}</t></is></c>`;
+        })
+        .join('');
+      return `<row r="${rNum}">${cellsXml}</row>`;
+    })
+    .join('');
+
+  const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>${rowXml}</sheetData>
+</worksheet>`;
+
+  return buildZipArchive([
+    { fileName: '[Content_Types].xml', data: Buffer.from(contentTypes, 'utf8') },
+    { fileName: '_rels/.rels', data: Buffer.from(rootRels, 'utf8') },
+    { fileName: 'xl/workbook.xml', data: Buffer.from(workbookXml, 'utf8') },
+    { fileName: 'xl/_rels/workbook.xml.rels', data: Buffer.from(workbookRels, 'utf8') },
+    { fileName: 'xl/worksheets/sheet1.xml', data: Buffer.from(sheetXml, 'utf8') },
+  ]);
 }

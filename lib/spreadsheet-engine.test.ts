@@ -4,6 +4,7 @@ import { buildZipArchive } from './zip-builder';
 import {
   buildAutoMappingsFromColumns,
   buildRecordPlaceholderMap,
+  buildXlsxBufferFromRows,
   DEFAULT_IMPORT_DESTINATION_FIELDS,
   findMissingPlaceholdersInRecords,
   inspectWorksheetColumns,
@@ -170,4 +171,52 @@ test('validates invalid emails, duplicates, missing required fields, and renders
     validation.validRecords,
   );
   assert.deepEqual(missing, ['nonexistent_field']);
+});
+
+test('builds real XLSX template workbook and maps reordered uploaded headers accurately', () => {
+  const xlsxBuf = buildXlsxBufferFromRows(
+    [
+      ['Organization Name', 'Mail ID', 'Roll No', 'Participant Name', 'Domain'],
+      ['Google Developer Groups', 'aarav@buildx.edu', '24CS008', 'Aarav', 'AI & ML'],
+    ],
+    'Outreach',
+  );
+  const parsed = parseSpreadsheetBuffer(xlsxBuf, 'outreach-template.xlsx');
+  assert.equal(parsed.worksheets[0]?.name, 'Outreach');
+  assert.equal(parsed.worksheets[0]?.rowCount, 2);
+
+  const customCols = [
+    ...DEFAULT_IMPORT_DESTINATION_FIELDS,
+    {
+      key: 'organization',
+      label: 'Organization Name',
+      required: false,
+      isCustom: true,
+      aliases: ['organization name', 'organization'],
+    },
+    {
+      key: 'domain',
+      label: 'Domain',
+      required: false,
+      isCustom: true,
+      aliases: ['domain'],
+    },
+  ];
+  const cols = inspectWorksheetColumns(parsed.worksheets[0]!, 0, customCols);
+  const auto = buildAutoMappingsFromColumns(cols, customCols);
+  const mapByHeader = Object.fromEntries(auto.map((m) => [m.sourceHeader, m.destinationKey]));
+  assert.equal(mapByHeader['Mail ID'], 'email');
+  assert.equal(mapByHeader['Participant Name'], 'name');
+  assert.equal(mapByHeader['Organization Name'], 'organization');
+  assert.equal(mapByHeader['Domain'], 'domain');
+
+  const check = validateAndMapSpreadsheetRows({
+    worksheet: parsed.worksheets[0]!,
+    headerRowIndex: 0,
+    mappings: auto,
+    requiredFields: ['email', 'name'],
+  });
+  assert.equal(check.readyToImport, true);
+  assert.equal(check.validRecords[0]?.customFields.organization, 'Google Developer Groups');
+  assert.equal(check.validRecords[0]?.customFields.domain, 'AI & ML');
 });

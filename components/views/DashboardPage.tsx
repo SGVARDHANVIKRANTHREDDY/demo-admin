@@ -1,15 +1,17 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   ArrowRight,
   Box,
   Building2,
+  CalendarDays,
   CheckCircle2,
   FileCheck2,
   GraduationCap,
   Layers,
+  Network,
   ShieldCheck,
   Ticket,
   TrendingUp,
@@ -110,6 +112,31 @@ export function DashboardPage() {
   const { state, navigate } = useBuildX();
   const currentUser = state.currentUser;
   const roleId = currentUser?.role ?? 'super_admin';
+  const [pendingOrgSubmissions, setPendingOrgSubmissions] = useState<
+    Array<{ id: string; organizationId: string; organizationName?: string; title: string; submittedByName: string; submittedAt: string }>
+  >([]);
+
+  useEffect(() => {
+    if (
+      roleId !== 'super_admin' &&
+      roleId !== 'organization_lead' &&
+      roleId !== 'domain_lead'
+    ) {
+      return;
+    }
+    let active = true;
+    fetch('/api/organizations/submissions?status=Pending%20Approval', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { submissions?: typeof pendingOrgSubmissions } | null) => {
+        if (active && data?.submissions) {
+          setPendingOrgSubmissions(data.submissions);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [roleId]);
 
   const metrics = computeDashboardMetrics(state);
   const submissionTrends = computeProjectSubmissionsLast6Months(state.projects);
@@ -127,16 +154,131 @@ export function DashboardPage() {
           ? `${currentUser?.name ?? 'Principal'}!`
           : roleId === 'hod'
             ? `${currentUser?.name ?? 'HOD'}!`
-            : `${currentUser?.name ?? 'Student'}!`;
+            : roleId === 'organization_lead' || roleId === 'domain_lead'
+              ? `${currentUser?.name ?? 'Organization Lead'}!`
+              : `${currentUser?.name ?? 'Student'}!`;
 
   const roleDescription =
     roleId === 'super_admin'
-      ? 'Manage the entire Build-X platform, monitor activities, approve projects, and oversee institutional operations across all departments.'
-      : roleId === 'hod'
-        ? `Oversee ${currentUser?.departmentCode ?? 'department'} project submissions, review statuses, and support tickets.`
-        : roleId === 'principal'
-          ? 'Monitor institutional project approvals, department performance, and verification governance across Build-X.'
-          : 'Monitor Build-X platform activities, review project approvals, and manage institutional operations across departments.';
+      ? 'Manage the entire Build-X platform, monitor activities, approve projects, review organization submissions, and oversee institutional operations across all departments.'
+      : roleId === 'organization_lead' || roleId === 'domain_lead'
+        ? `Manage ${currentUser?.organizationName ?? 'your assigned organization'} domains, executive team proposals, approval submissions, and hosted campus events.`
+        : roleId === 'hod'
+          ? `Oversee ${currentUser?.departmentCode ?? 'department'} project submissions, review statuses, and support tickets.`
+          : roleId === 'principal'
+            ? 'Monitor institutional project approvals, department performance, and verification governance across Build-X.'
+            : 'Monitor Build-X platform activities, review project approvals, and manage institutional operations across departments.';
+
+  if (roleId === 'organization_lead' || roleId === 'domain_lead') {
+    const orgTarget = currentUser?.organizationId
+      ? `/organizations/${currentUser.organizationId}`
+      : '/organizations';
+    return (
+      <div className="space-y-5">
+        <Card className="relative overflow-hidden rounded-2xl border border-blue-200/70 bg-gradient-to-r from-[#eef5ff] via-[#f5f9ff] to-[#e4efff] py-0 shadow-xs">
+          <CampusBannerArtwork priority />
+          <CardContent className="relative z-10 flex flex-col items-stretch justify-between gap-4 p-0 md:flex-row md:items-center">
+            <div className="max-w-2xl px-6 py-6 sm:px-8 sm:py-7">
+              <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-[28px]">
+                Welcome, <span className="text-[#1a73e8]">{roleHeadline}</span>
+              </h1>
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-600">
+                {roleDescription}
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate(orgTarget)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#165ec6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#124ea6]"
+                >
+                  <Network className="h-3.5 w-3.5" />
+                  Open {currentUser?.organizationName || 'Organization Workspace'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/events')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-4 py-2 text-xs font-semibold text-[#165ec6] hover:bg-blue-50"
+                >
+                  <CalendarDays className="h-3.5 w-3.5" />
+                  Manage Events
+                </button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <Card className="border-slate-200/80 shadow-xs">
+            <CardContent className="p-5">
+              <p className="text-xs font-semibold text-slate-500 uppercase">Assigned Organization</p>
+              <p className="mt-1 text-lg font-bold text-slate-900">
+                {currentUser?.organizationName || 'Organization Scope'}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {currentUser?.domainName ? `Domain Lead · ${currentUser.domainName}` : 'Main Organization Lead Console'}
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="border-slate-200/80 shadow-xs">
+            <CardContent className="p-5">
+              <p className="text-xs font-semibold text-slate-500 uppercase">Pending Approval Submissions</p>
+              <p className="mt-1 text-2xl font-bold text-[#165ec6] tabular-nums">
+                {pendingOrgSubmissions.length}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Awaiting Super Admin review
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="border-slate-200/80 shadow-xs">
+            <CardContent className="p-5">
+              <p className="text-xs font-semibold text-slate-500 uppercase">Upcoming Events</p>
+              <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
+                {state.eventStats?.upcomingEvents ?? 0}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Events visible in your workspace
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        <Card className="border-slate-200/80 shadow-xs">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-bold text-slate-900">
+              Recent Organization Submissions ({pendingOrgSubmissions.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 pt-2">
+            {pendingOrgSubmissions.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4">
+                No pending leadership or domain submissions. Submit additions inside your Organization Workspace.
+              </p>
+            ) : (
+              pendingOrgSubmissions.map((sub) => (
+                <div
+                  key={sub.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-4 py-2.5 text-xs"
+                >
+                  <div>
+                    <p className="font-semibold text-slate-900">{sub.title}</p>
+                    <p className="text-slate-500">Submitted by {sub.submittedByName}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate(orgTarget)}
+                    className="rounded-lg bg-blue-50 px-3 py-1.5 font-semibold text-[#165ec6] hover:bg-blue-100"
+                  >
+                    View
+                  </button>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const kpiCards = [
     {
@@ -197,6 +339,29 @@ export function DashboardPage() {
           </div>
         </CardContent>
       </Card>
+
+      {roleId === 'super_admin' && pendingOrgSubmissions.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/90 bg-amber-50/70 px-5 py-3.5 text-xs">
+          <div className="flex items-center gap-2.5">
+            <Network className="h-4 w-4 text-amber-700 shrink-0" />
+            <div>
+              <p className="font-semibold text-slate-900">
+                {pendingOrgSubmissions.length} Pending Organization Approval Submission(s)
+              </p>
+              <p className="text-slate-600">
+                Latest: {pendingOrgSubmissions[0]?.title} ({pendingOrgSubmissions[0]?.organizationName})
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate(`/organizations/${pendingOrgSubmissions[0]?.organizationId ?? ''}`)}
+            className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700"
+          >
+            Review Now <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* C. Six Dashboard Metric Cards */}
       <section

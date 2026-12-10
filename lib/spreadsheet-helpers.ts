@@ -97,11 +97,27 @@ export function suggestDestinationField(
   destinationFields: ImportDestinationField[] = DEFAULT_IMPORT_DESTINATION_FIELDS,
 ): string {
   const normalized = headerName.trim().toLowerCase().replace(/[_-]+/g, ' ');
+  // 1. Exact alias/label match first so 'Organization Name' -> 'organization' rather than generic 'name'
   for (const field of destinationFields) {
-    if (field.aliases.some((alias) => normalized === alias || normalized.includes(alias))) {
+    if (
+      normalized === field.label.toLowerCase() ||
+      field.aliases.some((alias) => normalized === alias)
+    ) {
       return field.key;
     }
   }
+  // 2. Longest substring match next so compound aliases beat short tokens like 'name' or 'id'
+  let bestKey = '';
+  let bestLen = 0;
+  for (const field of destinationFields) {
+    for (const alias of field.aliases) {
+      if (normalized.includes(alias) && alias.length > bestLen) {
+        bestLen = alias.length;
+        bestKey = field.key;
+      }
+    }
+  }
+  if (bestKey) return bestKey;
   if (detectedType === 'email') return 'email';
   if (detectedType === 'phone') return 'phone';
   return '';

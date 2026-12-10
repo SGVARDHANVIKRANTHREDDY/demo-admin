@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { filterStudents, formatCsv } from '@/lib/analytics';
-import { guardRead } from '@/lib/api-guard';
+import { requireStaffAuth } from '@/lib/api-guard';
+import { canViewAllContactNumbers } from '@/lib/privacy';
 import { getPublicBuildXState } from '@/lib/server-store';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const denied = guardRead(req);
-  if (denied) return denied;
-  const state = await getPublicBuildXState();
+  const auth = requireStaffAuth(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  const state = await getPublicBuildXState(auth.user);
+  const includePhone = canViewAllContactNumbers(auth.user);
   const { searchParams } = req.nextUrl;
   const filtered = filterStudents(
     state.students,
@@ -18,11 +20,20 @@ export async function GET(req: NextRequest) {
     searchParams.get('status') ?? 'all',
   );
   const csv = formatCsv(
-    ['Name', 'Email', 'Phone', 'Student ID', 'Department', 'Year', 'Status', 'Joined'],
+    [
+      'Name',
+      'Email',
+      ...(includePhone ? ['Phone'] : []),
+      'Student ID',
+      'Department',
+      'Year',
+      'Status',
+      'Joined',
+    ],
     filtered.map((s) => [
       s.name,
       s.email,
-      s.phone,
+      ...(includePhone ? [s.phone ?? ''] : []),
       s.studentId,
       s.departmentCode,
       `Year ${s.year}`,

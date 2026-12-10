@@ -3,14 +3,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
+  Download,
   Eye,
   FileSpreadsheet,
   Mail,
+  Plus,
   RefreshCw,
   RotateCcw,
+  Save,
   Send,
+  Settings2,
   Sparkles,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { DataImportMapper, type DataImportConfirmedPayload } from '@/components/import/DataImportMapper';
@@ -48,6 +55,8 @@ import {
   renderPersonalizedTemplate,
 } from '@/lib/spreadsheet-helpers';
 import type {
+  BulkMailColumnConfigField,
+  BulkMailColumnTemplate,
   EmailAttachmentMeta,
   EmailDispatchBatch,
   EmailDispatchItem,
@@ -91,6 +100,156 @@ export function SpreadsheetPersonalizedMailPanel({
     items: EmailDispatchItem[];
   } | null>(null);
   const [retryingBatchId, setRetryingBatchId] = useState<string | null>(null);
+
+  // Configurable Upload Schema Designer (Step 0 before Upload)
+  const [columnTemplates, setColumnTemplates] = useState<BulkMailColumnTemplate[]>([]);
+  const [selectedColTplId, setSelectedColTplId] = useState<string>('');
+  const [schemaOpen, setSchemaOpen] = useState(true);
+  const [schemaName, setSchemaName] = useState('Custom Bulk Mail Format');
+  const [schemaColumns, setSchemaColumns] = useState<BulkMailColumnConfigField[]>([
+    { key: 'name', label: 'Participant Name', required: true, order: 0 },
+    { key: 'email', label: 'Email Address', required: true, order: 1 },
+    { key: 'roll_number', label: 'Roll Number', required: false, order: 2 },
+    { key: 'organization', label: 'Organization Name', required: false, isCustom: true, order: 3 },
+    { key: 'domain', label: 'Domain', required: false, isCustom: true, order: 4 },
+    { key: 'event_name', label: 'Event Name', required: false, isCustom: true, order: 5 },
+  ]);
+  const [newColLabel, setNewColLabel] = useState('');
+  const [savingSchema, setSavingSchema] = useState(false);
+
+  const loadColumnTemplates = useCallback(async () => {
+    try {
+      const res = await fetch('/api/imports/column-templates', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { templates?: BulkMailColumnTemplate[] };
+      if (data.templates && data.templates.length > 0) {
+        setColumnTemplates(data.templates);
+      }
+    } catch {
+      // ignore non-fatal fetch error
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/imports/column-templates', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { templates?: BulkMailColumnTemplate[] } | null) => {
+        if (active && data?.templates && data.templates.length > 0) {
+          setColumnTemplates(data.templates);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeColumnTemplate = useMemo<BulkMailColumnTemplate>(
+    () => ({
+      id: selectedColTplId || 'custom-schema',
+      name: schemaName,
+      columns: schemaColumns,
+      createdByName: 'Super Admin',
+      createdAt: '',
+      updatedAt: '',
+    }),
+    [selectedColTplId, schemaName, schemaColumns],
+  );
+
+  const handleSelectColumnPreset = (presetId: string) => {
+    setSelectedColTplId(presetId);
+    const tpl = columnTemplates.find((t) => t.id === presetId);
+    if (tpl) {
+      setSchemaName(tpl.name);
+      setSchemaColumns([...tpl.columns].sort((a, b) => a.order - b.order));
+      showToast(`Loaded upload template "${tpl.name}".`);
+    }
+  };
+
+  const handleMoveSchemaCol = (idx: number, dir: -1 | 1) => {
+    setSchemaColumns((prev) => {
+      const target = idx + dir;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const temp = next[idx];
+      next[idx] = next[target];
+      next[target] = temp;
+      return next.map((c, i) => ({ ...c, order: i }));
+    });
+  };
+
+  const handleAddSchemaCol = () => {
+    const clean = newColLabel.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    if (!key || schemaColumns.some((c) => c.key === key)) {
+      showToast('Column with this field key already exists.', 'error');
+      return;
+    }
+    setSchemaColumns((prev) => [
+      ...prev,
+      { key, label: clean, required: false, isCustom: true, order: prev.length },
+    ]);
+    setNewColLabel('');
+  };
+
+  const handleSaveColumnPreset = async () => {
+    if (!schemaName.trim()) {
+      showToast('Enter a template name before saving.', 'error');
+      return;
+    }
+    setSavingSchema(true);
+    try {
+      const res = await fetch('/api/imports/column-templates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: selectedColTplId || undefined,
+          name: schemaName.trim(),
+          columns: schemaColumns,
+        }),
+      });
+      const data = (await res.json()) as { template?: BulkMailColumnTemplate; error?: string };
+      if (!res.ok || !data.template) {
+        showToast(data.error ?? 'Failed to save column template.', 'error');
+        return;
+      }
+      setSelectedColTplId(data.template.id);
+      await loadColumnTemplates();
+      showToast(`Saved column configuration "${data.template.name}".`, 'success');
+    } finally {
+      setSavingSchema(false);
+    }
+  };
+
+  const handleDownloadConfiguredTemplate = async (format: 'csv' | 'xlsx') => {
+    try {
+      const res = await fetch('/api/imports/column-templates/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          format,
+          templateName: schemaName.trim() || 'bulk-mail-template',
+          columns: schemaColumns,
+        }),
+      });
+      if (!res.ok) {
+        showToast('Failed to generate template file.', 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(schemaName || 'bulk-mail-template').toLowerCase().replace(/[^a-z0-9-]+/g, '-')}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Downloaded ${format.toUpperCase()} template cleanly.`);
+    } catch {
+      showToast('Download error.', 'error');
+    }
+  };
 
   const fetchBatches = useCallback(async () => {
     setLoadingBatches(true);
@@ -262,20 +421,211 @@ export function SpreadsheetPersonalizedMailPanel({
   return (
     <div className="space-y-5">
       {!importedPayload ? (
-        <DataImportMapper
-          scope="bulk_email"
-          requiredFields={['email', 'name']}
-          checkDuplicateRollNumbers={false}
-          confirmButtonLabel="Confirm & Proceed to Personalized Email"
-          onConfirm={(payload) => {
-            setImportedPayload(payload);
-            setPreviewIdx(0);
-            showToast(
-              `Confirmed ${payload.records.length} validated recipient(s) from ${payload.fileName}.`,
-              'success',
-            );
-          }}
-        />
+        <div className="space-y-4">
+          <Card className="shadow-none">
+            <CardHeader className="border-b border-slate-100 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                    <Settings2 className="h-4 w-4 text-[#165ec6]" />
+                    Step 0: Configure Upload Structure &amp; Download Template
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Define expected columns, order, and required flags before uploading. Uploaded CSV/XLSX files match headers intelligently regardless of column sequence.
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSchemaOpen((v) => !v)}
+                  className="text-xs"
+                >
+                  {schemaOpen ? 'Hide Designer' : 'Configure Columns'}
+                </Button>
+              </div>
+            </CardHeader>
+            {schemaOpen && (
+              <CardContent className="pt-4 space-y-4">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                  <div>
+                    <Label className="text-xs font-medium">Saved Structure Preset</Label>
+                    <select
+                      value={selectedColTplId}
+                      onChange={(e) => handleSelectColumnPreset(e.target.value)}
+                      className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                    >
+                      <option value="">-- Custom Working Schema --</option>
+                      {columnTemplates.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.name} ({tpl.columns.length} cols)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <Label className="text-xs font-medium">Configuration Name</Label>
+                    <Input
+                      value={schemaName}
+                      onChange={(e) => setSchemaName(e.target.value)}
+                      className="mt-1 h-9 text-xs"
+                    />
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={savingSchema}
+                      onClick={() => void handleSaveColumnPreset()}
+                      className="h-9 gap-1.5 text-xs"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      Save Preset
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleDownloadConfiguredTemplate('csv')}
+                      className="h-9 gap-1 text-xs"
+                    >
+                      <Download className="h-3.5 w-3.5" /> CSV
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleDownloadConfiguredTemplate('xlsx')}
+                      className="h-9 gap-1 text-xs"
+                    >
+                      <Download className="h-3.5 w-3.5" /> XLSX
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-20 text-xs">Order</TableHead>
+                        <TableHead className="text-xs">Field Key (Placeholder)</TableHead>
+                        <TableHead className="text-xs">Configured Column Header</TableHead>
+                        <TableHead className="w-28 text-xs">Required</TableHead>
+                        <TableHead className="w-20 text-right text-xs">Action</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {schemaColumns.map((col, idx) => (
+                        <TableRow key={col.key}>
+                          <TableCell className="py-1.5">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => handleMoveSchemaCol(idx, -1)}
+                                className="rounded border border-slate-200 p-1 text-slate-600 disabled:opacity-40"
+                              >
+                                <ArrowUp className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === schemaColumns.length - 1}
+                                onClick={() => handleMoveSchemaCol(idx, 1)}
+                                className="rounded border border-slate-200 p-1 text-slate-600 disabled:opacity-40"
+                              >
+                                <ArrowDown className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </TableCell>
+                          <TableCell className="py-1.5 font-mono text-[11px] text-blue-700">
+                            {`{{${col.key}}}`}
+                          </TableCell>
+                          <TableCell className="py-1.5">
+                            <Input
+                              value={col.label}
+                              onChange={(e) =>
+                                setSchemaColumns((prev) =>
+                                  prev.map((c, i) => (i === idx ? { ...c, label: e.target.value } : c)),
+                                )
+                              }
+                              className="h-8 text-xs"
+                            />
+                          </TableCell>
+                          <TableCell className="py-1.5">
+                            <label className="inline-flex items-center gap-1.5 text-xs">
+                              <input
+                                type="checkbox"
+                                checked={col.required}
+                                disabled={col.key === 'email'}
+                                onChange={(e) =>
+                                  setSchemaColumns((prev) =>
+                                    prev.map((c, i) =>
+                                      i === idx ? { ...c, required: e.target.checked } : c,
+                                    ),
+                                  )
+                                }
+                              />
+                              <span>{col.required ? 'Required' : 'Optional'}</span>
+                            </label>
+                          </TableCell>
+                          <TableCell className="py-1.5 text-right">
+                            <button
+                              type="button"
+                              disabled={col.key === 'email' || col.key === 'name'}
+                              onClick={() =>
+                                setSchemaColumns((prev) =>
+                                  prev.filter((_, i) => i !== idx).map((c, j) => ({ ...c, order: j })),
+                                )
+                              }
+                              className="rounded p-1 text-rose-500 hover:bg-rose-50 disabled:opacity-30"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    value={newColLabel}
+                    onChange={(e) => setNewColLabel(e.target.value)}
+                    placeholder="Add custom field column (e.g. Track, Committee, T-Shirt Size)"
+                    className="h-8 max-w-xs text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleAddSchemaCol}
+                    className="h-8 gap-1 text-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Column
+                  </Button>
+                </div>
+              </CardContent>
+            )}
+          </Card>
+
+          <DataImportMapper
+            scope="bulk_email"
+            requiredFields={['email', 'name']}
+            checkDuplicateRollNumbers={false}
+            activeColumnTemplate={activeColumnTemplate}
+            confirmButtonLabel="Confirm & Proceed to Personalized Email"
+            onConfirm={(payload) => {
+              setImportedPayload(payload);
+              setPreviewIdx(0);
+              showToast(
+                `Confirmed ${payload.records.length} validated recipient(s) from ${payload.fileName}.`,
+                'success',
+              );
+            }}
+          />
+        </div>
       ) : (
         <Card className="shadow-none">
           <CardHeader className="border-b border-slate-100 pb-4">

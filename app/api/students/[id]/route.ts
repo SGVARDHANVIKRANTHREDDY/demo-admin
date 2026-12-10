@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateStudentInput } from '@/lib/analytics';
-import { guardMutation } from '@/lib/api-guard';
+import { requireStaffAuth } from '@/lib/api-guard';
+import { canViewAllContactNumbers } from '@/lib/privacy';
 import {
   bulkMutateStudents,
   getPublicBuildXState,
@@ -12,8 +13,8 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = guardMutation(req);
-  if (denied) return denied;
+  const auth = requireStaffAuth(req, { requireOrigin: true });
+  if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
   try {
@@ -37,7 +38,11 @@ export async function PATCH(
         email: String(body.email ?? existing.email),
         studentId: String(body.studentId ?? existing.studentId),
         departmentCode: String(body.departmentCode ?? existing.departmentCode),
-        phone: String(body.phone ?? existing.phone ?? ''),
+        phone: String(
+          canViewAllContactNumbers(auth.user) && body.phone !== undefined
+            ? body.phone
+            : (existing.phone ?? ''),
+        ),
       };
       const validation = validateStudentInput(merged);
       if (!validation.valid) {
@@ -47,7 +52,9 @@ export async function PATCH(
       patch.email = merged.email.trim();
       patch.studentId = merged.studentId.trim().toUpperCase();
       patch.departmentCode = merged.departmentCode.trim();
-      patch.phone = merged.phone.trim();
+      if (canViewAllContactNumbers(auth.user) && body.phone !== undefined) {
+        patch.phone = merged.phone.trim();
+      }
     }
     if (body.year !== undefined && [1, 2, 3, 4].includes(Number(body.year))) {
       patch.year = Number(body.year) as 1 | 2 | 3 | 4;
@@ -56,10 +63,11 @@ export async function PATCH(
       patch.status = body.status as AccountStatus;
     }
 
-    const state = await updateStudentRecord(id, patch);
-    if (!state) {
+    const updated = await updateStudentRecord(id, patch);
+    if (!updated) {
       return NextResponse.json({ error: 'Student not found.' }, { status: 404 });
     }
+    const state = await getPublicBuildXState(auth.user);
     return NextResponse.json({ state });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
@@ -70,8 +78,8 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = guardMutation(req);
-  if (denied) return denied;
+  const auth = requireStaffAuth(req, { requireOrigin: true });
+  if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
   const current = await getPublicBuildXState();
@@ -79,6 +87,7 @@ export async function DELETE(
   if (!existing) {
     return NextResponse.json({ error: 'Student not found.' }, { status: 404 });
   }
-  const state = await bulkMutateStudents([id], { type: 'delete' });
+  await bulkMutateStudents([id], { type: 'delete' });
+  const state = await getPublicBuildXState(auth.user);
   return NextResponse.json({ state });
 }

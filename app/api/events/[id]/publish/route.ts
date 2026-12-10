@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/api-guard';
-import { transitionEventLifecycle } from '@/lib/events';
+import { getEventById, transitionEventLifecycle } from '@/lib/events';
 import { canCreateOrPublishEvent } from '@/lib/permissions';
 
 export async function POST(
@@ -10,15 +10,18 @@ export async function POST(
   const auth = requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
-  if (!canCreateOrPublishEvent(auth.user)) {
-    return NextResponse.json(
-      { error: 'Only Super Admin accounts can change event publication lifecycle.' },
-      { status: 403 },
-    );
-  }
-
   try {
     const { id } = await context.params;
+    const existing = getEventById(id);
+    if (!existing) {
+      return NextResponse.json({ error: 'Event not found.' }, { status: 404 });
+    }
+    if (!canCreateOrPublishEvent(auth.user, existing.organizationId)) {
+      return NextResponse.json(
+        { error: 'Only Super Admin or scoped Organization Lead accounts can change event publication lifecycle.' },
+        { status: 403 },
+      );
+    }
     const body = (await req.json()) as {
       action?: 'publish' | 'cancel' | 'archive' | 'complete';
       reason?: string;

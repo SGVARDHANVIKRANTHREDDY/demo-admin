@@ -402,17 +402,18 @@ export async function generateCertificatePdfBuffer(
       continue;
     }
 
-    // Text / placeholder element
     const rendered = renderPersonalizedTemplate(el.content, values);
     const fontSize = Math.max(8, Math.min(72, el.fontSize || 14));
     const isBold = el.fontWeight === 'bold';
+    const letterSpacing = Number.isFinite(el.letterSpacing) ? Number(el.letterSpacing) : 0;
     const fontKey = mapPdfFontKey(el.fontFamily, el.fontWeight);
     const [r, g, b] = hexToRgbTuple(el.color || '#0f172a');
     const lines = wrapTextLines(rendered, Math.max(40, wPt), fontSize, el.fontFamily, isBold);
     const lineHeight = fontSize * 1.32;
 
     lines.forEach((line, lineIdx) => {
-      const lineW = estimateTextWidthPt(line, fontSize, el.fontFamily, isBold);
+      const baseW = estimateTextWidthPt(line, fontSize, el.fontFamily, isBold);
+      const lineW = baseW + Math.max(0, line.length - 1) * letterSpacing;
       const tx =
         el.align === 'center'
           ? xPt + Math.max(0, (wPt - lineW) / 2)
@@ -421,8 +422,9 @@ export async function generateCertificatePdfBuffer(
             : xPt;
       const ty = topYFromBottom - fontSize - lineIdx * lineHeight;
       if (ty > 16) {
+        const tcOp = letterSpacing !== 0 ? `${letterSpacing.toFixed(2)} Tc ` : '0 Tc ';
         ops.push(
-          `BT /${fontKey} ${fontSize} Tf ${r} ${g} ${b} rg 1 0 0 1 ${tx.toFixed(2)} ${ty.toFixed(2)} Tm (${pdfEscapeText(line)}) Tj ET`,
+          `BT /${fontKey} ${fontSize} Tf ${tcOp}${r} ${g} ${b} rg 1 0 0 1 ${tx.toFixed(2)} ${ty.toFixed(2)} Tm (${pdfEscapeText(line)}) Tj ET`,
         );
       }
     });

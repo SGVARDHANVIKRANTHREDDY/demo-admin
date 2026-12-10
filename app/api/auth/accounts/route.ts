@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listActiveAssignees, listAllUsersPublic, readSessionFromRequest } from '@/lib/auth';
+import { sanitizeUserAccountForViewer } from '@/lib/privacy';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,8 +18,10 @@ export async function GET(req: NextRequest) {
       ...all.filter((u) => u.role === 'admin'),
       ...all.filter((u) => u.role === 'principal').slice(0, 2),
       ...all.filter((u) => u.role === 'hod').slice(0, 4),
+      ...all.filter((u) => u.role === 'organization_lead').slice(0, 4),
+      ...all.filter((u) => u.role === 'domain_lead').slice(0, 4),
       ...all.filter((u) => u.role === 'student').slice(0, 6),
-    ];
+    ].map((acc) => sanitizeUserAccountForViewer(acc, session.user));
     return NextResponse.json({ accounts: featured });
   }
 
@@ -30,7 +33,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Insufficient permissions.' }, { status: 403 });
   }
 
-  const assignees = listActiveAssignees();
+  const assignees = listActiveAssignees().map((acc) =>
+    sanitizeUserAccountForViewer(acc, session.user),
+  );
   return NextResponse.json({ assignees });
 }
 

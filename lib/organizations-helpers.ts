@@ -1,5 +1,6 @@
 import type {
   OrganizationHierarchyTier,
+  OrganizationLeadershipRole,
   OrganizationMember,
   OrganizationStatus,
 } from '@/types/buildx';
@@ -12,11 +13,29 @@ export const ORGANIZATION_HIERARCHY_TIERS: readonly OrganizationHierarchyTier[] 
   'Member',
 ] as const;
 
-export const ORGANIZATION_LEAD_TIERS: readonly OrganizationHierarchyTier[] = [
-  'President',
-  'Vice President',
-  'Core Member',
-  'Executive',
+export const ORGANIZATION_LEADERSHIP_ROLES: readonly OrganizationLeadershipRole[] = [
+  'Main Lead',
+  'Co-Lead',
+  'Domain Lead',
+  'Executive Member',
+] as const;
+
+export const ORGANIZATION_LEAD_ROLES: readonly OrganizationLeadershipRole[] = [
+  'Main Lead',
+  'Co-Lead',
+  'Domain Lead',
+] as const;
+
+export const EXECUTIVE_DESIGNATION_EXAMPLES: readonly string[] = [
+  'Technical Executive',
+  'Web Development Executive',
+  'AI/ML Executive',
+  'Cloud Computing Executive',
+  'Design Executive',
+  'Marketing Executive',
+  'Public Relations Executive',
+  'Event Management Executive',
+  'Media Executive',
 ] as const;
 
 export const ORGANIZATION_CATEGORIES: readonly string[] = [
@@ -31,29 +50,38 @@ export const ORGANIZATION_CATEGORIES: readonly string[] = [
   'Other',
 ] as const;
 
-export const HIERARCHY_TIER_RANK: Record<OrganizationHierarchyTier, number> = {
-  President: 0,
-  'Vice President': 1,
-  'Core Member': 2,
-  Executive: 3,
-  Member: 4,
+export const LEADERSHIP_ROLE_RANK: Record<OrganizationLeadershipRole, number> = {
+  'Main Lead': 0,
+  'Co-Lead': 1,
+  'Domain Lead': 2,
+  'Executive Member': 3,
 };
 
-export const HIERARCHY_GROUP_LABELS: Record<OrganizationHierarchyTier, string> = {
-  President: 'President',
-  'Vice President': 'Vice President',
-  'Core Member': 'Core Members',
-  Executive: 'Executives',
-  Member: 'Joined Students & Members',
-};
+export function mapHierarchyTierToLeadershipRole(
+  tier?: OrganizationHierarchyTier | string | null,
+): OrganizationLeadershipRole {
+  if (tier === 'President' || tier === 'Main Lead') return 'Main Lead';
+  if (tier === 'Vice President' || tier === 'Co-Lead') return 'Co-Lead';
+  if (tier === 'Core Member' || tier === 'Domain Lead') return 'Domain Lead';
+  return 'Executive Member';
+}
+
+export function mapLeadershipRoleToHierarchyTier(
+  role?: OrganizationLeadershipRole | string | null,
+): OrganizationHierarchyTier {
+  if (role === 'Main Lead' || role === 'President') return 'President';
+  if (role === 'Co-Lead' || role === 'Vice President') return 'Vice President';
+  if (role === 'Domain Lead' || role === 'Core Member') return 'Core Member';
+  return 'Executive';
+}
 
 export function sortMembersByHierarchy(
   members: OrganizationMember[],
 ): OrganizationMember[] {
   return [...members].sort((a, b) => {
-    const rankDiff =
-      (HIERARCHY_TIER_RANK[a.hierarchyTier] ?? 99) -
-      (HIERARCHY_TIER_RANK[b.hierarchyTier] ?? 99);
+    const roleA = a.leadershipRole ?? mapHierarchyTierToLeadershipRole(a.hierarchyTier);
+    const roleB = b.leadershipRole ?? mapHierarchyTierToLeadershipRole(b.hierarchyTier);
+    const rankDiff = (LEADERSHIP_ROLE_RANK[roleA] ?? 99) - (LEADERSHIP_ROLE_RANK[roleB] ?? 99);
     if (rankDiff !== 0) return rankDiff;
     return a.name.localeCompare(b.name);
   });
@@ -62,27 +90,28 @@ export function sortMembersByHierarchy(
 export function partitionOrganizationPeople(members: OrganizationMember[]): {
   orderedAll: OrganizationMember[];
   leads: OrganizationMember[];
-  students: OrganizationMember[];
-  groupedLeads: Array<{
-    tier: OrganizationHierarchyTier;
-    label: string;
-    members: OrganizationMember[];
-  }>;
+  executives: OrganizationMember[];
+  mainLead: OrganizationMember | null;
+  coLead: OrganizationMember | null;
+  domainLeads: OrganizationMember[];
 } {
   const orderedAll = sortMembersByHierarchy(members);
-  const leads = orderedAll.filter((m) => m.hierarchyTier !== 'Member');
-  const students = orderedAll.filter((m) => m.hierarchyTier === 'Member');
-  const groupedLeads = ORGANIZATION_LEAD_TIERS.map((tier) => ({
-    tier,
-    label: HIERARCHY_GROUP_LABELS[tier],
-    members: leads.filter((m) => m.hierarchyTier === tier),
-  })).filter((g) => g.members.length > 0);
+  const resolvedRole = (m: OrganizationMember): OrganizationLeadershipRole =>
+    m.leadershipRole ?? mapHierarchyTierToLeadershipRole(m.hierarchyTier);
+
+  const mainLead = orderedAll.find((m) => resolvedRole(m) === 'Main Lead') ?? null;
+  const coLead = orderedAll.find((m) => resolvedRole(m) === 'Co-Lead') ?? null;
+  const domainLeads = orderedAll.filter((m) => resolvedRole(m) === 'Domain Lead');
+  const leads = orderedAll.filter((m) => resolvedRole(m) !== 'Executive Member');
+  const executives = orderedAll.filter((m) => resolvedRole(m) === 'Executive Member');
 
   return {
     orderedAll,
     leads,
-    students,
-    groupedLeads,
+    executives,
+    mainLead,
+    coLead,
+    domainLeads,
   };
 }
 
@@ -152,14 +181,30 @@ export function validateOrganizationInput(input: {
   };
 }
 
+export function isValidLinkedInUrl(raw?: string): boolean {
+  const clean = (raw ?? '').trim();
+  if (!clean) return true;
+  try {
+    const u = new URL(clean.startsWith('http') ? clean : `https://${clean}`);
+    return u.hostname.toLowerCase().includes('linkedin.com');
+  } catch {
+    return false;
+  }
+}
+
 export function validateOrganizationMemberInput(input: {
   name: string;
   email: string;
-  phone: string;
-  hierarchyTier: string;
-  roleTitle: string;
+  phone?: string;
+  leadershipRole?: OrganizationLeadershipRole;
+  hierarchyTier?: string;
+  roleTitle?: string;
+  designation?: string;
   departmentCode: string;
   academicYear?: number;
+  domainId?: string;
+  domainName?: string;
+  linkedinUrl?: string;
 }): OrganizationValidationResult {
   const errors: Record<string, string> = {};
 
@@ -170,20 +215,22 @@ export function validateOrganizationMemberInput(input: {
     errors.email = 'Valid institutional email is required.';
   }
   const phone = (input.phone ?? '').trim();
-  if (!phone) {
-    errors.phone = 'Phone number is mandatory.';
-  } else if (countPhoneDigits(phone) < 7) {
+  if (phone && countPhoneDigits(phone) < 7) {
     errors.phone = 'Enter a valid phone number (at least 7 digits).';
   }
+  const effectiveRole =
+    input.leadershipRole ?? mapHierarchyTierToLeadershipRole(input.hierarchyTier);
   if (
+    !ORGANIZATION_LEADERSHIP_ROLES.includes(effectiveRole) &&
     !ORGANIZATION_HIERARCHY_TIERS.includes(
       input.hierarchyTier as OrganizationHierarchyTier,
     )
   ) {
-    errors.hierarchyTier = 'Select a valid hierarchy role.';
+    errors.leadershipRole = 'Select a valid leadership or executive role.';
   }
-  if (!input.roleTitle || input.roleTitle.trim().length < 2) {
-    errors.roleTitle = 'Role title / designation is required.';
+  const effectiveDesig = (input.designation ?? input.roleTitle ?? '').trim();
+  if (!effectiveDesig || effectiveDesig.length < 2) {
+    errors.designation = 'Designation or responsibility is required.';
   }
   if (!input.departmentCode || input.departmentCode.trim().length < 2) {
     errors.departmentCode = 'Department is required.';
@@ -193,6 +240,9 @@ export function validateOrganizationMemberInput(input: {
     ![1, 2, 3, 4].includes(Number(input.academicYear))
   ) {
     errors.academicYear = 'Academic year must be between 1 and 4.';
+  }
+  if (!isValidLinkedInUrl(input.linkedinUrl)) {
+    errors.linkedinUrl = 'Enter a valid LinkedIn profile URL (e.g. https://linkedin.com/in/username).';
   }
 
   return {

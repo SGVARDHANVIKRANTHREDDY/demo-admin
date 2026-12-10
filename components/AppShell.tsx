@@ -27,7 +27,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     document.documentElement.setAttribute('data-page', activePageKey);
   }, [activePageKey]);
 
-  if (route.startsWith('/verify')) {
+  if (route.startsWith('/verify') || route.startsWith('/activate')) {
     return (
       <div className="min-h-screen bg-[#f4f7fc] text-slate-900">
         {children}

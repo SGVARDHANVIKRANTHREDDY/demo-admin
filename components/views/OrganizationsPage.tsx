@@ -45,8 +45,7 @@ export function OrganizationsPage() {
   const router = useRouter();
   const { state, showToast, refreshState } = useBuildX();
   const user = state.currentUser;
-  const canManage =
-    user?.role === 'super_admin' || user?.role === 'admin';
+  const canManage = user?.role === 'super_admin';
 
   const [organizations, setOrganizations] = useState<OrganizationRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -254,7 +253,7 @@ export function OrganizationsPage() {
     <div className="space-y-5">
       <PageHeroBanner
         title="Organizations & Technical Clubs"
-        description="Explore campus developer chapters, student organizations, leadership teams (President, Vice President, Core Members, Executives), joined students, and club-hosted events."
+        description="Manage campus developer chapters, hierarchical leadership (Main Lead, Co-Lead, Domain Leads), dynamic custom domains, executive teams, approval workflows, and organization-linked events."
         icon={Network}
         illustrationSrc="/assets/campus_building_wide.png"
         actions={
@@ -295,7 +294,7 @@ export function OrganizationsPage() {
           }
         />
         <SummaryStatCard
-          label="Leads & Joined Students"
+          label="Leads & Executive Team"
           value={summary.totalPeople}
           icon={Users}
           tone="indigo"
@@ -451,7 +450,7 @@ export function OrganizationsPage() {
                       </span>
                       <span className="inline-flex items-center gap-1 shrink-0 font-mono">
                         <Phone className="h-3 w-3 shrink-0 text-slate-400" />
-                        {org.contactPhone}
+                        {org.contactPhone ?? 'Restricted'}
                       </span>
                     </div>
                   </div>
@@ -470,10 +469,10 @@ export function OrganizationsPage() {
                     </div>
                     <div className="border-x border-blue-100">
                       <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-                        Students
+                        Executives
                       </p>
                       <p className="text-sm font-bold text-slate-900 tabular-nums">
-                        {org.studentsCount ?? 0}
+                        {org.executivesCount ?? org.studentsCount ?? 0}
                       </p>
                     </div>
                     <div>
@@ -485,6 +484,11 @@ export function OrganizationsPage() {
                       </p>
                     </div>
                   </div>
+                  {(org.pendingSubmissionsCount ?? 0) > 0 && (
+                    <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200/80 rounded-md px-2 py-1 text-center">
+                      {org.pendingSubmissionsCount} Pending Approval(s)
+                    </p>
+                  )}
 
                   <Button
                     type="button"

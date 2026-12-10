@@ -8,11 +8,13 @@ import {
   buildCertificatesZipBuffer,
   bulkGenerateCertificates,
   createCertificateTemplate,
+  getCertificateById,
   getPublicCertificateVerification,
   listCertificatesForUser,
   renderCertificatePdfById,
   revokeCertificateById,
   sendCertificatesByIds,
+  updateCertificateTemplate,
 } from './certificates';
 import { getDb, resetDbHandleForTests } from './db';
 import {
@@ -24,6 +26,8 @@ import {
   transitionEventLifecycle,
   updateEventTask,
 } from './events';
+import { extractPptxSlideBackground } from './pptx-template-parser';
+import { buildZipArchive } from './zip-builder';
 
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'buildx-events-certs-test-'));
 process.env.BUILDX_DB_PATH = path.join(tempRoot, 'test-buildx.sqlite');
@@ -348,4 +352,43 @@ test('Certificate template creation, bulk PDF/ZIP generation, duplicate guard, e
   const pubAfter = getPublicCertificateVerification(cert.certificateCode);
   assert.equal(pubAfter?.validityStatus, 'Revoked');
   assert.equal(pubAfter?.revocationReason, 'Audit correction');
+
+  // Certificate snapshot preserves historical template layout even if template changes later
+  await updateCertificateTemplate(
+    tpl.id,
+    {
+      name: 'Mutated Template Layout',
+      elements: [
+        {
+          ...tpl.elements[0]!,
+          content: '{{student_name}} MUTATED',
+          letterSpacing: 3,
+        },
+      ],
+    },
+    superAdmin,
+  );
+  const historical = getCertificateById(cert.id);
+  assert.ok(historical?.templateSnapshotJson);
+  const rerenderedPdf = await renderCertificatePdfById(cert.id);
+  assert.equal(rerenderedPdf?.buffer.subarray(0, 8).toString('ascii'), '%PDF-1.4');
+
+  // Minimal PPTX OOXML parser validates ZIP structure & extracts text / notes safely
+  const syntheticPptx = buildZipArchive([
+    {
+      fileName: 'ppt/presentation.xml',
+      data: Buffer.from('<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"/>'),
+    },
+    {
+      fileName: 'ppt/slides/slide1.xml',
+      data: Buffer.from('<p:sld><p:bg><a:srgbClr val="1E40AF"/></p:bg><a:t>BuildX Summit</a:t></p:sld>'),
+    },
+    {
+      fileName: 'ppt/slides/_rels/slide1.xml.rels',
+      data: Buffer.from('<Relationships/>'),
+    },
+  ]);
+  const pptxRes = await extractPptxSlideBackground(syntheticPptx, 'summit-cert.pptx');
+  assert.equal(pptxRes.backgroundColor, '#1E40AF');
+  assert.ok(pptxRes.detectedTextRuns.includes('BuildX Summit'));
 });

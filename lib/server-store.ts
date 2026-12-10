@@ -10,6 +10,11 @@ import { getDb, resolveDatabaseLocation, seedInitialTickets, syncSeedUsersIntoDb
 import { loadAttachmentPayloadsForRelay } from '@/lib/email-attachments';
 import { dispatchEmailsThroughRelay } from '@/lib/email-transport';
 import { isStudentAssociatedWithProject, roleIdToAuditRole } from '@/lib/permissions';
+import {
+  sanitizePrincipalForViewer,
+  sanitizeStudentForViewer,
+  sanitizeUserAccountForViewer,
+} from '@/lib/privacy';
 import { INITIAL_BUILDX_STATE } from '@/lib/seedData';
 import {
   ensureLinkedProjectReviewTicketSync,
@@ -286,13 +291,42 @@ function buildPublicStateEnvelope(
     | undefined;
   const organizationsCount = Number(orgRow?.cnt ?? 0);
 
-  if (resolvedUser?.role === 'student') {
-    const ownStudents = rawState.students.filter(
-      (s) =>
-        s.email.toLowerCase() === resolvedUser.email.toLowerCase() ||
-        (resolvedUser.studentId &&
-          s.studentId.toLowerCase() === resolvedUser.studentId.toLowerCase()),
+  if (resolvedUser?.role === 'organization_lead' || resolvedUser?.role === 'domain_lead') {
+    const ownNotifications = rawState.notifications.filter(
+      (n) =>
+        n.targetRoute.startsWith('/organizations') ||
+        n.targetRoute.startsWith('/events') ||
+        n.targetRoute.startsWith('/tickets'),
     );
+    return {
+      ...rawState,
+      students: [],
+      projects: [],
+      principals: [],
+      emailLogs: [],
+      emailTemplates: [],
+      mailbox: [],
+      auditLogs: [],
+      activities: [],
+      notifications: ownNotifications,
+      hasCustomPassword: Boolean(resolvedUser.hasPassword),
+      currentUser: sanitizeUserAccountForViewer(resolvedUser, resolvedUser, { allowOwn: true }),
+      ticketStats,
+      eventStats,
+      organizationsCount,
+      storageHealth,
+    };
+  }
+
+  if (resolvedUser?.role === 'student') {
+    const ownStudents = rawState.students
+      .filter(
+        (s) =>
+          s.email.toLowerCase() === resolvedUser.email.toLowerCase() ||
+          (resolvedUser.studentId &&
+            s.studentId.toLowerCase() === resolvedUser.studentId.toLowerCase()),
+      )
+      .map((s) => sanitizeStudentForViewer(s, resolvedUser));
     const ownProjects = rawState.projects.filter((p) =>
       isStudentAssociatedWithProject(resolvedUser, p),
     );
@@ -314,7 +348,7 @@ function buildPublicStateEnvelope(
       activities: [],
       notifications: ownNotifications,
       hasCustomPassword: Boolean(resolvedUser.hasPassword),
-      currentUser: resolvedUser,
+      currentUser: sanitizeUserAccountForViewer(resolvedUser, resolvedUser, { allowOwn: true }),
       ticketStats,
       eventStats,
       organizationsCount,
@@ -324,8 +358,12 @@ function buildPublicStateEnvelope(
 
   return {
     ...rawState,
+    students: rawState.students.map((s) => sanitizeStudentForViewer(s, resolvedUser)),
+    principals: rawState.principals.map((p) => sanitizePrincipalForViewer(p, resolvedUser)),
     hasCustomPassword: Boolean(resolvedUser?.hasPassword ?? rawState.hasCustomPassword),
-    currentUser: resolvedUser,
+    currentUser: resolvedUser
+      ? sanitizeUserAccountForViewer(resolvedUser, resolvedUser, { allowOwn: true })
+      : undefined,
     ticketStats,
     eventStats,
     organizationsCount,

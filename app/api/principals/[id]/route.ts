@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validatePrincipalInput } from '@/lib/analytics';
-import { guardMutation } from '@/lib/api-guard';
+import { requireStaffAuth } from '@/lib/api-guard';
+import { canViewAllContactNumbers } from '@/lib/privacy';
 import {
   deletePrincipalRecord,
   getPublicBuildXState,
@@ -12,8 +13,8 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = guardMutation(req);
-  if (denied) return denied;
+  const auth = requireStaffAuth(req, { requireOrigin: true });
+  if (auth.errorResponse) return auth.errorResponse;
   const { id } = await context.params;
 
   try {
@@ -23,14 +24,16 @@ export async function PATCH(
     };
 
     if (body.mode === 'toggle_active') {
-      const state = await updatePrincipalRecord(id, { mode: 'toggle_active' });
-      if (!state) return NextResponse.json({ error: 'Principal not found.' }, { status: 404 });
+      const updated = await updatePrincipalRecord(id, { mode: 'toggle_active' });
+      if (!updated) return NextResponse.json({ error: 'Principal not found.' }, { status: 404 });
+      const state = await getPublicBuildXState(auth.user);
       return NextResponse.json({ state });
     }
 
     if (body.mode === 'password_reset') {
-      const state = await updatePrincipalRecord(id, { mode: 'password_reset' });
-      if (!state) return NextResponse.json({ error: 'Principal not found.' }, { status: 404 });
+      const updated = await updatePrincipalRecord(id, { mode: 'password_reset' });
+      if (!updated) return NextResponse.json({ error: 'Principal not found.' }, { status: 404 });
+      const state = await getPublicBuildXState(auth.user);
       return NextResponse.json({ state });
     }
 
@@ -39,25 +42,27 @@ export async function PATCH(
       const existing = current.principals.find((p) => p.id === id);
       if (!existing) return NextResponse.json({ error: 'Principal not found.' }, { status: 404 });
 
+      const allowPhoneEdit = canViewAllContactNumbers(auth.user) && body.patch.phone !== undefined;
       const merged = {
         name: String(body.patch.name ?? existing.name),
         email: String(body.patch.email ?? existing.email),
         institution: String(body.patch.institution ?? existing.institution),
-        phone: String(body.patch.phone ?? existing.phone),
+        phone: String(allowPhoneEdit ? body.patch.phone : (existing.phone ?? '')),
       };
       const validation = validatePrincipalInput(merged);
       if (!validation.valid) {
         return NextResponse.json({ errors: validation.errors }, { status: 400 });
       }
-      const state = await updatePrincipalRecord(id, {
+      await updatePrincipalRecord(id, {
         mode: 'patch',
         patch: {
           name: merged.name.trim(),
           email: merged.email.trim(),
           institution: merged.institution.trim(),
-          phone: merged.phone.trim(),
+          ...(allowPhoneEdit ? { phone: merged.phone.trim() } : {}),
         },
       });
+      const state = await getPublicBuildXState(auth.user);
       return NextResponse.json({ state });
     }
 
@@ -71,10 +76,11 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = guardMutation(req);
-  if (denied) return denied;
+  const auth = requireStaffAuth(req, { requireOrigin: true });
+  if (auth.errorResponse) return auth.errorResponse;
   const { id } = await context.params;
-  const state = await deletePrincipalRecord(id);
-  if (!state) return NextResponse.json({ error: 'Principal not found.' }, { status: 404 });
+  const deleted = await deletePrincipalRecord(id);
+  if (!deleted) return NextResponse.json({ error: 'Principal not found.' }, { status: 404 });
+  const state = await getPublicBuildXState(auth.user);
   return NextResponse.json({ state });
 }

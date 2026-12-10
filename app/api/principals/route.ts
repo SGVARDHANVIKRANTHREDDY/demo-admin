@@ -1,20 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validatePrincipalInput } from '@/lib/analytics';
-import { guardMutation, guardRead } from '@/lib/api-guard';
+import { requireStaffAuth } from '@/lib/api-guard';
 import { createPrincipalRecord, getPublicBuildXState } from '@/lib/server-store';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const denied = guardRead(req);
-  if (denied) return denied;
-  const state = await getPublicBuildXState();
+  const auth = requireStaffAuth(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  const state = await getPublicBuildXState(auth.user);
   return NextResponse.json({ principals: state.principals });
 }
 
 export async function POST(req: NextRequest) {
-  const denied = guardMutation(req);
-  if (denied) return denied;
+  const auth = requireStaffAuth(req, { requireOrigin: true });
+  if (auth.errorResponse) return auth.errorResponse;
 
   try {
     const body = (await req.json()) as {
@@ -33,13 +33,14 @@ export async function POST(req: NextRequest) {
     if (!validation.valid) {
       return NextResponse.json({ errors: validation.errors }, { status: 400 });
     }
-    const state = await createPrincipalRecord({
+    await createPrincipalRecord({
       name: String(body.name).trim(),
       email: String(body.email).trim(),
       institution: String(body.institution).trim(),
       phone: String(body.phone).trim(),
       active: body.active !== undefined ? Boolean(body.active) : true,
     });
+    const state = await getPublicBuildXState(auth.user);
     return NextResponse.json({ state }, { status: 201 });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });

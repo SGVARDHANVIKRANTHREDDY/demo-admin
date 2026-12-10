@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -11,12 +11,16 @@ import {
   ImagePlus,
   Plus,
   QrCode,
+  Redo2,
   Save,
   Signature,
   Sparkles,
   Trash2,
   Type,
+  Undo2,
   Upload,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, Label, Textarea } from '@/components/ui/input-primitives';
@@ -36,6 +40,14 @@ const SAMPLE_PREVIEW_VALUES: Record<string, string> = {
   event_date: '2026-12-18',
   certificate_type: 'Winner Certificate',
   certificate_id: 'BX-CERT-2026-000105',
+  organization_name: 'Google Developer Groups',
+  organizer_name: 'Dr. M. Sreenivasulu',
+  venue: 'Main Auditorium, SVCE',
+  event_category: 'Hackathon',
+  academic_year: '3',
+  registration_id: 'BX-REG-00412',
+  attendance_status: 'Present',
+  issue_date: '2026-12-20',
 };
 
 const DYNAMIC_PLACEHOLDERS = [
@@ -47,6 +59,14 @@ const DYNAMIC_PLACEHOLDERS = [
   '{{event_date}}',
   '{{certificate_type}}',
   '{{certificate_id}}',
+  '{{organization_name}}',
+  '{{organizer_name}}',
+  '{{venue}}',
+  '{{event_category}}',
+  '{{academic_year}}',
+  '{{registration_id}}',
+  '{{attendance_status}}',
+  '{{issue_date}}',
 ];
 
 const DEFAULT_ELEMENTS: CertificateTemplateElement[] = [
@@ -228,23 +248,64 @@ export function CertificateTemplateEditor({
       ? initialTemplate.elements
       : DEFAULT_ELEMENTS,
   );
+  const [history, setHistory] = useState<CertificateTemplateElement[][]>([
+    initialTemplate?.elements && initialTemplate.elements.length > 0
+      ? initialTemplate.elements
+      : DEFAULT_ELEMENTS,
+  ]);
+  const [historyIdx, setHistoryIdx] = useState(0);
+  const [zoomPercent, setZoomPercent] = useState(100);
   const [selectedId, setSelectedId] = useState<string>(elements[0]?.id ?? '');
   const [previewSampleData, setPreviewSampleData] = useState(true);
   const [uploadingAsset, setUploadingAsset] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [uploadNote, setUploadNote] = useState('');
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const bgInputRef = useRef<HTMLInputElement | null>(null);
   const elMediaInputRef = useRef<HTMLInputElement | null>(null);
+  const elementsRef = useRef(elements);
+  useEffect(() => {
+    elementsRef.current = elements;
+  }, [elements]);
+
+  const pushHistory = (nextState: CertificateTemplateElement[]) => {
+    setHistory((prev) => [...prev.slice(0, historyIdx + 1), nextState].slice(-30));
+    setHistoryIdx((idx) => Math.min(29, idx + 1));
+  };
+
+  const handleUndo = () => {
+    if (historyIdx <= 0) return;
+    const prevState = history[historyIdx - 1];
+    if (!prevState) return;
+    setElements(prevState);
+    setHistoryIdx(historyIdx - 1);
+  };
+
+  const handleRedo = () => {
+    if (historyIdx >= history.length - 1) return;
+    const nextState = history[historyIdx + 1];
+    if (!nextState) return;
+    setElements(nextState);
+    setHistoryIdx(historyIdx + 1);
+  };
 
   const selectedElement = useMemo(
     () => elements.find((e) => e.id === selectedId) ?? elements[0] ?? null,
     [elements, selectedId],
   );
 
-  const updateElement = (id: string, patch: Partial<CertificateTemplateElement>) => {
-    setElements((prev) => prev.map((el) => (el.id === id ? { ...el, ...patch } : el)));
+  const updateElement = (
+    id: string,
+    patch: Partial<CertificateTemplateElement>,
+    recordUndo = true,
+  ) => {
+    setElements((prev) => {
+      const next = prev.map((el) => (el.id === id ? { ...el, ...patch } : el));
+      if (recordUndo) pushHistory(next);
+      return next;
+    });
   };
 
   const addElement = (type: CertificateTemplateElementType) => {
@@ -307,13 +368,18 @@ export function CertificateTemplateEditor({
       color: spec.color ?? '#0f172a',
       align: 'center',
     };
-    setElements((prev) => [...prev, next]);
+    setElements((prev) => {
+      const updated = [...prev, next];
+      pushHistory(updated);
+      return updated;
+    });
     setSelectedId(id);
   };
 
   const removeElement = (id: string) => {
     setElements((prev) => {
       const filtered = prev.filter((e) => e.id !== id);
+      pushHistory(filtered);
       if (selectedId === id) {
         setSelectedId(filtered[0]?.id ?? '');
       }
@@ -326,9 +392,11 @@ export function CertificateTemplateEditor({
     fileName: string;
     mimeType: string;
     previewUrl: string;
+    note?: string;
   } | null> => {
     setUploadingAsset(true);
     setUploadError('');
+    setUploadNote('');
     try {
       const formData = new FormData();
       formData.append('file', file);
@@ -341,17 +409,20 @@ export function CertificateTemplateEditor({
         fileName?: string;
         mimeType?: string;
         previewUrl?: string;
+        note?: string;
         error?: string;
       };
       if (!res.ok || !data.id) {
         setUploadError(data.error ?? 'Upload failed.');
         return null;
       }
+      if (data.note) setUploadNote(data.note);
       return {
         id: data.id,
         fileName: data.fileName ?? file.name,
         mimeType: data.mimeType ?? file.type,
         previewUrl: data.previewUrl ?? '',
+        note: data.note,
       };
     } catch {
       setUploadError('Network error uploading asset.');
@@ -396,12 +467,13 @@ export function CertificateTemplateEditor({
       const dyPct = ((moveEvt.clientY - startY) / rect.height) * 100;
       const nextX = Math.max(0, Math.min(100 - el.widthPercent, Math.round(initXPct + dxPct)));
       const nextY = Math.max(0, Math.min(100 - el.heightPercent, Math.round(initYPct + dyPct)));
-      updateElement(el.id, { xPercent: nextX, yPercent: nextY });
+      updateElement(el.id, { xPercent: nextX, yPercent: nextY }, false);
     };
 
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      pushHistory(elementsRef.current);
     };
 
     window.addEventListener('pointermove', onMove);
@@ -478,7 +550,7 @@ export function CertificateTemplateEditor({
           <input
             ref={bgInputRef}
             type="file"
-            accept=".png,.jpg,.jpeg,.webp,.pdf"
+            accept=".png,.jpg,.jpeg,.webp,.pdf,.pptx"
             className="sr-only"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -486,6 +558,47 @@ export function CertificateTemplateEditor({
               e.target.value = '';
             }}
           />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={historyIdx <= 0}
+            onClick={handleUndo}
+            title="Undo"
+            className="h-8 px-2 text-xs"
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={historyIdx >= history.length - 1}
+            onClick={handleRedo}
+            title="Redo"
+            className="h-8 px-2 text-xs"
+          >
+            <Redo2 className="h-3.5 w-3.5" />
+          </Button>
+          <div className="flex items-center rounded-md border border-slate-200 bg-slate-50 px-1">
+            <button
+              type="button"
+              onClick={() => setZoomPercent((z) => Math.max(50, z - 25))}
+              className="p-1 text-slate-600 hover:text-slate-900"
+              title="Zoom out"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <span className="px-1.5 text-[11px] font-semibold text-slate-700">{zoomPercent}%</span>
+            <button
+              type="button"
+              onClick={() => setZoomPercent((z) => Math.min(125, z + 25))}
+              className="p-1 text-slate-600 hover:text-slate-900"
+              title="Zoom in"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+          </div>
           <Button
             type="button"
             size="sm"
@@ -531,26 +644,40 @@ export function CertificateTemplateEditor({
           {uploadError}
         </p>
       )}
+      {uploadNote && (
+        <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
+          {uploadNote}
+        </p>
+      )}
 
       {/* Visual Canvas + Inspector */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Interactive Landscape Canvas */}
         <div className="xl:col-span-8">
-          <div className="rounded-2xl border border-slate-200 bg-slate-100/80 p-3 sm:p-5">
+          <div className="overflow-auto rounded-2xl border border-slate-200 bg-slate-100/80 p-3 sm:p-5">
             <div
               ref={canvasRef}
-              className="relative mx-auto aspect-[842/595] w-full overflow-hidden rounded-lg bg-[#fbfdff] shadow-md select-none"
+              className="relative mx-auto aspect-[842/595] overflow-hidden rounded-lg bg-[#fbfdff] shadow-md select-none origin-top"
               style={{
+                width: `${zoomPercent}%`,
                 backgroundImage:
-                  bgPreviewUrl && !bgMimeType?.includes('pdf')
+                  bgPreviewUrl && !bgMimeType?.includes('pdf') && !bgMimeType?.includes('presentation')
                     ? `url(${bgPreviewUrl})`
                     : undefined,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
               }}
             >
+              {bgPreviewUrl && bgMimeType?.includes('pdf') && (
+                <object
+                  data={bgPreviewUrl}
+                  type="application/pdf"
+                  className="pointer-events-none absolute inset-0 h-full w-full opacity-95"
+                  aria-label="PDF Certificate Backdrop"
+                />
+              )}
               {/* Default Institutional Vector Border if no background image */}
-              {(!bgPreviewUrl || bgMimeType?.includes('pdf')) && (
+              {(!bgPreviewUrl || bgMimeType?.includes('presentation')) && (
                 <>
                   <div className="pointer-events-none absolute inset-3 rounded border-[3px] border-[#1a73e8]" />
                   <div className="pointer-events-none absolute inset-5 rounded border border-blue-300" />
@@ -640,6 +767,7 @@ export function CertificateTemplateEditor({
                                 : 'inherit',
                           fontSize: `${Math.max(8, el.fontSize * 0.78)}px`,
                           fontWeight: el.fontWeight,
+                          letterSpacing: el.letterSpacing ? `${el.letterSpacing}px` : undefined,
                           color: el.color,
                           textAlign: el.align,
                           justifyContent:
@@ -917,6 +1045,24 @@ export function CertificateTemplateEditor({
                       className="w-full"
                     />
                   </div>
+                </div>
+                <div>
+                  <Label className="text-[11px] text-slate-500">
+                    Letter Spacing ({selectedElement.letterSpacing ?? 0}px)
+                  </Label>
+                  <input
+                    type="range"
+                    min={-1}
+                    max={10}
+                    step={0.5}
+                    value={selectedElement.letterSpacing ?? 0}
+                    onChange={(e) =>
+                      updateElement(selectedElement.id, {
+                        letterSpacing: Number(e.target.value),
+                      })
+                    }
+                    className="w-full"
+                  />
                 </div>
               </div>
             ) : (

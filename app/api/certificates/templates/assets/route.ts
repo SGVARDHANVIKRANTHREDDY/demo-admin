@@ -5,6 +5,7 @@ import {
   savePrivateMediaAsset,
 } from '@/lib/email-attachments';
 import { canManageCertificateTemplates } from '@/lib/permissions';
+import { extractPptxSlideBackground } from '@/lib/pptx-template-parser';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,19 +47,42 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No background file uploaded.' }, { status: 400 });
     }
     const buffer = Buffer.from(await file.arrayBuffer());
-    const meta = await savePrivateMediaAsset({
+    const originalMeta = await savePrivateMediaAsset({
       fileName: file.name || 'certificate-bg.png',
       mimeType: file.type,
       buffer,
       allowPdf: true,
+      allowPptx: true,
     });
+
+    if (originalMeta.fileName.toLowerCase().endsWith('.pptx')) {
+      const pptx = await extractPptxSlideBackground(buffer, originalMeta.fileName);
+      const effectiveId = pptx.extractedAssetId ?? originalMeta.id;
+      const effectiveMime = pptx.extractedMimeType ?? originalMeta.mimeType;
+      const previewUrl =
+        pptx.extractedPreviewUrl ??
+        `/api/certificates/templates/assets?id=${encodeURIComponent(effectiveId)}`;
+      return NextResponse.json(
+        {
+          id: effectiveId,
+          originalAssetId: originalMeta.id,
+          fileName: originalMeta.fileName,
+          mimeType: effectiveMime,
+          previewUrl,
+          backgroundColor: pptx.backgroundColor,
+          detectedTextRuns: pptx.detectedTextRuns,
+          note: pptx.note,
+        },
+        { status: 201 },
+      );
+    }
 
     return NextResponse.json(
       {
-        id: meta.id,
-        fileName: meta.fileName,
-        mimeType: meta.mimeType,
-        previewUrl: `/api/certificates/templates/assets?id=${encodeURIComponent(meta.id)}`,
+        id: originalMeta.id,
+        fileName: originalMeta.fileName,
+        mimeType: originalMeta.mimeType,
+        previewUrl: `/api/certificates/templates/assets?id=${encodeURIComponent(originalMeta.id)}`,
       },
       { status: 201 },
     );

@@ -7,6 +7,7 @@ import {
   ArrowUp,
   Bookmark,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
   Pencil,
   Plus,
@@ -51,6 +52,7 @@ import {
   validateAndMapSpreadsheetRows,
 } from '@/lib/spreadsheet-helpers';
 import type {
+  BulkMailColumnTemplate,
   ImportColumnMappingItem,
   ImportDestinationField,
   ImportMappedRecord,
@@ -74,12 +76,14 @@ export function DataImportMapper({
   requiredFields = ['email', 'name'],
   checkDuplicateRollNumbers = false,
   confirmButtonLabel = 'Confirm Mapped Records',
+  activeColumnTemplate = null,
   onConfirm,
 }: {
   scope: ImportPresetScope;
   requiredFields?: string[];
   checkDuplicateRollNumbers?: boolean;
   confirmButtonLabel?: string;
+  activeColumnTemplate?: BulkMailColumnTemplate | null;
   onConfirm: (payload: DataImportConfirmedPayload) => void;
 }) {
   const { showToast } = useBuildX();
@@ -133,16 +137,39 @@ export function DataImportMapper({
     };
   }, [scope]);
 
-  const allDestinationFields = useMemo(
-    () => [
-      ...DEFAULT_IMPORT_DESTINATION_FIELDS.map((f) => ({
+  const effectiveRequiredFields = useMemo(() => {
+    if (!activeColumnTemplate) return requiredFields;
+    const tplReq = activeColumnTemplate.columns.filter((c) => c.required).map((c) => c.key);
+    return Array.from(new Set([...requiredFields, ...tplReq]));
+  }, [activeColumnTemplate, requiredFields]);
+
+  const allDestinationFields = useMemo(() => {
+    const baseMap = new Map<string, ImportDestinationField>();
+    for (const f of DEFAULT_IMPORT_DESTINATION_FIELDS) {
+      baseMap.set(f.key, {
         ...f,
-        required: requiredFields.includes(f.key),
-      })),
-      ...customFields,
-    ],
-    [customFields, requiredFields],
-  );
+        required: effectiveRequiredFields.includes(f.key),
+      });
+    }
+    if (activeColumnTemplate) {
+      for (const col of activeColumnTemplate.columns) {
+        const existing = baseMap.get(col.key);
+        baseMap.set(col.key, {
+          key: col.key,
+          label: col.label,
+          required: col.required || effectiveRequiredFields.includes(col.key),
+          isCustom: existing ? existing.isCustom : true,
+          aliases: existing
+            ? Array.from(new Set([...existing.aliases, col.label.toLowerCase(), col.key]))
+            : [col.label.toLowerCase(), col.key],
+        });
+      }
+    }
+    for (const f of customFields) {
+      if (!baseMap.has(f.key)) baseMap.set(f.key, f);
+    }
+    return [...baseMap.values()];
+  }, [customFields, effectiveRequiredFields, activeColumnTemplate]);
 
   const activeWorksheet = useMemo(
     () => parseResult?.worksheets[sheetIdx] ?? null,
@@ -153,6 +180,14 @@ export function DataImportMapper({
     if (!activeWorksheet) return [];
     return inspectWorksheetColumns(activeWorksheet, headerRowIndex, allDestinationFields);
   }, [activeWorksheet, headerRowIndex, allDestinationFields]);
+
+  const missingRequiredTemplateCols = useMemo(() => {
+    if (!activeWorksheet) return [];
+    const mappedKeys = new Set(mappings.map((m) => m.destinationKey));
+    return allDestinationFields.filter(
+      (f) => effectiveRequiredFields.includes(f.key) && !mappedKeys.has(f.key),
+    );
+  }, [activeWorksheet, mappings, allDestinationFields, effectiveRequiredFields]);
 
   const validationSummary = useMemo(() => {
     if (!activeWorksheet) {
@@ -170,10 +205,10 @@ export function DataImportMapper({
       worksheet: activeWorksheet,
       headerRowIndex,
       mappings,
-      requiredFields,
+      requiredFields: effectiveRequiredFields,
       checkDuplicateRollNumbers,
     });
-  }, [activeWorksheet, headerRowIndex, mappings, requiredFields, checkDuplicateRollNumbers]);
+  }, [activeWorksheet, headerRowIndex, mappings, effectiveRequiredFields, checkDuplicateRollNumbers]);
 
   const handleUploadFile = async (file: File) => {
     setParsing(true);
@@ -901,24 +936,66 @@ export function DataImportMapper({
                   </TabsContent>
 
                   <TabsContent value="errors" className="max-h-60 overflow-auto p-0">
+                    {missingRequiredTemplateCols.length > 0 && (
+                      <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+                        Missing required columns:{' '}
+                        <strong>
+                          {missingRequiredTemplateCols.map((c) => c.label).join(', ')}
+                        </strong>
+                      </div>
+                    )}
                     {validationSummary.issues.length === 0 ? (
                       <p className="p-6 text-center text-xs text-emerald-700">
                         No validation errors, conflicts, or duplicate rows detected.
                       </p>
                     ) : (
-                      <ul className="divide-y divide-slate-100 text-xs">
-                        {validationSummary.issues.slice(0, 50).map((issue, idx) => (
-                          <li key={idx} className="flex items-start gap-2.5 px-4 py-2.5">
-                            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-                            <div>
-                              <p className="font-semibold text-slate-900">{issue.message}</p>
-                              <p className="text-[11px] text-slate-500">
-                                Row {issue.rowNumber} · {issue.type.replace(/_/g, ' ')}
-                              </p>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
+                      <div>
+                        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2">
+                          <span className="text-[11px] font-medium text-slate-600">
+                            Showing {Math.min(50, validationSummary.issues.length)} of{' '}
+                            {validationSummary.issues.length} validation issue(s)
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              const lines = [
+                                '"Row","Type","Message"',
+                                ...validationSummary.issues.map(
+                                  (i) =>
+                                    `"${i.rowNumber}","${String(i.type).replace(/"/g, '""')}","${String(i.message).replace(/"/g, '""')}"`,
+                                ),
+                              ];
+                              const blob = new Blob([lines.join('\r\n')], {
+                                type: 'text/csv;charset=utf-8',
+                              });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = `validation-errors-${Date.now()}.csv`;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            }}
+                            className="h-7 gap-1 text-[11px]"
+                          >
+                            <Download className="h-3 w-3" /> Export Error Report CSV
+                          </Button>
+                        </div>
+                        <ul className="divide-y divide-slate-100 text-xs">
+                          {validationSummary.issues.slice(0, 50).map((issue, idx) => (
+                            <li key={idx} className="flex items-start gap-2.5 px-4 py-2.5">
+                              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                              <div>
+                                <p className="font-semibold text-slate-900">{issue.message}</p>
+                                <p className="text-[11px] text-slate-500">
+                                  Row {issue.rowNumber} · {issue.type.replace(/_/g, ' ')}
+                                </p>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     )}
                   </TabsContent>
                 </Tabs>

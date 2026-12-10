@@ -25,6 +25,10 @@ function mapUserRow(row: Record<string, unknown>): StoredUserRow {
     departmentScopes: row.department_scopes_json
       ? (JSON.parse(String(row.department_scopes_json)) as string[])
       : undefined,
+    organizationId: row.organization_id ? String(row.organization_id) : undefined,
+    organizationName: row.organization_name ? String(row.organization_name) : undefined,
+    domainId: row.domain_id ? String(row.domain_id) : undefined,
+    domainName: row.domain_name ? String(row.domain_name) : undefined,
     studentId: row.student_id ? String(row.student_id) : undefined,
     phone: row.phone ? String(row.phone) : undefined,
     active: Boolean(row.active),
@@ -44,6 +48,10 @@ export function stripUserSecrets(row: StoredUserRow): UserAccount {
     title: row.title,
     departmentCode: row.departmentCode,
     departmentScopes: row.departmentScopes,
+    organizationId: row.organizationId,
+    organizationName: row.organizationName,
+    domainId: row.domainId,
+    domainName: row.domainName,
     studentId: row.studentId,
     phone: row.phone,
     active: row.active,
@@ -173,4 +181,106 @@ export function verifyRequestOrigin(req: NextRequest): boolean {
   } catch {
     return false;
   }
+}
+
+export function listAssignableEventCoordinators(): UserAccount[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      "SELECT * FROM users WHERE active = 1 AND role IN ('super_admin', 'admin', 'organization_lead', 'domain_lead', 'hod') ORDER BY role ASC, name ASC",
+    )
+    .all() as Record<string, unknown>[];
+  return rows.map((row) => stripUserSecrets(mapUserRow(row)));
+}
+
+export function createOrLinkOrganizationLeadUser(input: {
+  name: string;
+  email: string;
+  role: 'organization_lead' | 'domain_lead';
+  title: string;
+  organizationId: string;
+  organizationName: string;
+  domainId?: string;
+  domainName?: string;
+  departmentCode?: string;
+  studentId?: string;
+  phone?: string;
+}): UserAccount {
+  const db = getDb();
+  const emailLower = input.email.trim().toLowerCase();
+  const existing = db
+    .prepare('SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1')
+    .get(emailLower) as Record<string, unknown> | undefined;
+
+  if (existing) {
+    const existingRole = String(existing.role) as RoleId;
+    const preservePrivileged = existingRole === 'super_admin' || existingRole === 'admin';
+    const nextRole: RoleId = preservePrivileged
+      ? existingRole
+      : existingRole === 'organization_lead' && input.role === 'domain_lead'
+        ? 'organization_lead'
+        : input.role;
+
+    db.prepare(
+      `UPDATE users SET
+        name = COALESCE(NULLIF(?, ''), name),
+        role = ?,
+        title = ?,
+        organization_id = ?,
+        organization_name = ?,
+        domain_id = COALESCE(?, domain_id),
+        domain_name = COALESCE(?, domain_name),
+        department_code = COALESCE(NULLIF(?, ''), department_code),
+        student_id = COALESCE(NULLIF(?, ''), student_id),
+        phone = COALESCE(NULLIF(?, ''), phone),
+        active = 1,
+        updated_at = ?
+      WHERE id = ?`,
+    ).run(
+      input.name.trim(),
+      nextRole,
+      input.title.trim(),
+      input.organizationId,
+      input.organizationName,
+      input.domainId ?? null,
+      input.domainName ?? null,
+      input.departmentCode ?? null,
+      input.studentId ?? null,
+      input.phone ?? null,
+      new Date().toISOString(),
+      String(existing.id),
+    );
+    const updated = getUserRecordById(String(existing.id));
+    if (!updated) throw new Error('Failed to load updated organization lead user.');
+    return stripUserSecrets(updated);
+  }
+
+  const userId = `usr-org-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO users (
+      id, name, email, role, title, department_code, department_scopes_json,
+      organization_id, organization_name, domain_id, domain_name,
+      student_id, phone, active, password_hash, password_salt, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, NULL, ?, ?)`,
+  ).run(
+    userId,
+    input.name.trim(),
+    input.email.trim(),
+    input.role,
+    input.title.trim(),
+    input.departmentCode?.trim() || null,
+    null,
+    input.organizationId,
+    input.organizationName,
+    input.domainId ?? null,
+    input.domainName ?? null,
+    input.studentId?.trim() || null,
+    input.phone?.trim() || null,
+    now,
+    now,
+  );
+  const created = getUserRecordById(userId);
+  if (!created) throw new Error('Failed to load created organization lead user.');
+  return stripUserSecrets(created);
 }

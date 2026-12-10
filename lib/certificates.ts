@@ -73,6 +73,7 @@ interface CertificateRow {
   pdf_attachment_id: string | null;
   verification_url: string;
   custom_fields_json: string | null;
+  template_snapshot_json?: string | null;
   created_by_name: string;
   created_at: string;
   updated_at: string;
@@ -145,6 +146,7 @@ function mapCertificateRow(r: CertificateRow): CertificateRecord {
     pdfAttachmentId: r.pdf_attachment_id ?? undefined,
     verificationUrl: r.verification_url,
     customFields: parseJsonSafe<Record<string, string>>(r.custom_fields_json, {}),
+    templateSnapshotJson: r.template_snapshot_json ?? undefined,
     createdByName: r.created_by_name,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -501,10 +503,25 @@ export async function bulkGenerateCertificates(
   }
 
   const rawState = await readBuildXRawState();
-  const orgName = rawState.settings.general.platformName || 'BuildX Institution';
+  const orgName =
+    event?.organizationName ||
+    event?.associationName ||
+    rawState.settings.general.platformName ||
+    'BuildX Institution';
   const resolvedEventName = event?.name ?? (input.eventName?.trim() || 'BuildX Institutional Program');
   const resolvedEventDate = event?.eventDate ?? (input.eventDate?.trim() || new Date().toISOString().slice(0, 10));
   const baseOrigin = (input.originBaseUrl || '').replace(/\/$/, '');
+  const issueDateStr = formatNowTimestamp().slice(0, 10);
+  const templateSnapshot = JSON.stringify({
+    id: template.id,
+    name: template.name,
+    backgroundAssetId: template.backgroundAssetId,
+    backgroundFileName: template.backgroundFileName,
+    backgroundMimeType: template.backgroundMimeType,
+    widthPt: template.widthPt,
+    heightPt: template.heightPt,
+    elements: template.elements,
+  });
 
   interface CandidateParticipant {
     registrationId?: string;
@@ -533,7 +550,17 @@ export async function bulkGenerateCertificates(
         rollNumber: reg.studentRollNumber,
         departmentCode: reg.departmentCode,
         category: reg.certificateCategory ?? input.category,
-        customFields: reg.customAnswers,
+        customFields: {
+          ...(reg.customAnswers ?? {}),
+          organization_name: orgName,
+          organizer_name: event.organizerName,
+          venue: event.venue,
+          event_category: event.category,
+          academic_year: String(reg.academicYear),
+          registration_id: reg.registrationRef,
+          attendance_status: reg.attendanceStatus,
+          issue_date: issueDateStr,
+        },
       });
     }
   } else {
@@ -546,7 +573,14 @@ export async function bulkGenerateCertificates(
         rollNumber: rec.rollNumber?.trim() || 'N/A',
         departmentCode: rec.department?.trim().toUpperCase() || 'GENERAL',
         category: mappedCat || input.category,
-        customFields: rec.customFields,
+        customFields: {
+          ...(rec.customFields ?? {}),
+          organization_name: orgName,
+          organizer_name: event?.organizerName ?? actor.name,
+          venue: event?.venue ?? '',
+          event_category: event?.category ?? '',
+          issue_date: issueDateStr,
+        },
       });
     }
   }
@@ -599,7 +633,7 @@ export async function bulkGenerateCertificates(
                issuing_organization = ?, issue_date = ?, validity_status = 'Valid',
                revoked_at = NULL, revoked_by_name = NULL, revocation_reason = NULL,
                distribution_status = 'Generated', verification_url = ?,
-               custom_fields_json = ?, updated_at = ?
+               custom_fields_json = ?, template_snapshot_json = ?, updated_at = ?
            WHERE id = ?`,
         ).run(
           template.id,
@@ -612,6 +646,7 @@ export async function bulkGenerateCertificates(
           issueDate,
           verificationUrl,
           JSON.stringify(item.customFields ?? {}),
+          templateSnapshot,
           stamp,
           existingRow.id,
         );
@@ -629,9 +664,9 @@ export async function bulkGenerateCertificates(
              id, certificate_code, event_id, event_name, event_date, template_id, template_name,
              category, custom_category_label, registration_id, recipient_name, recipient_email,
              recipient_email_lower, roll_number, department_code, issuing_organization, issue_date,
-             validity_status, distribution_status, verification_url, custom_fields_json,
+             validity_status, distribution_status, verification_url, custom_fields_json, template_snapshot_json,
              created_by_name, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Valid', 'Generated', ?, ?, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Valid', 'Generated', ?, ?, ?, ?, ?, ?)`,
         ).run(
           certId,
           code,
@@ -652,6 +687,7 @@ export async function bulkGenerateCertificates(
           issueDate,
           verificationUrl,
           JSON.stringify(item.customFields ?? {}),
+          templateSnapshot,
           actor.name,
           stamp,
           stamp,
@@ -714,8 +750,18 @@ export async function renderCertificatePdfById(
 ): Promise<{ cert: CertificateRecord; buffer: Buffer } | null> {
   const cert = getCertificateById(certificateId);
   if (!cert) return null;
+  let snapshotTemplate: CertificateTemplate | null = null;
+  if (cert.templateSnapshotJson) {
+    try {
+      snapshotTemplate = JSON.parse(cert.templateSnapshotJson) as CertificateTemplate;
+    } catch {
+      snapshotTemplate = null;
+    }
+  }
   const template =
-    getCertificateTemplateById(cert.templateId) ?? listCertificateTemplates()[0];
+    snapshotTemplate ??
+    getCertificateTemplateById(cert.templateId) ??
+    listCertificateTemplates()[0];
   if (!template) throw new Error('Certificate template unavailable.');
 
   const effectiveCategory =
@@ -725,6 +771,8 @@ export async function renderCertificatePdfById(
 
   const buffer = await generateCertificatePdfBuffer(template, {
     ...(cert.customFields ?? {}),
+    organization_name: cert.customFields?.organization_name ?? cert.issuingOrganization,
+    issue_date: cert.customFields?.issue_date ?? cert.issueDate,
     student_name: cert.recipientName,
     roll_number: cert.rollNumber,
     email: cert.recipientEmail,

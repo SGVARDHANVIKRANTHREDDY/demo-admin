@@ -6,7 +6,10 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
+  const auth = requireAuth(req, {
+    requireOrigin: true,
+    allowedRoles: ['super_admin', 'admin', 'organization_lead', 'domain_lead'],
+  });
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
