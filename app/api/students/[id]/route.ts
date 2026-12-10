@@ -25,12 +25,19 @@ export async function PATCH(
     }
 
     const patch: Partial<Student> = {};
-    if (body.name !== undefined || body.email !== undefined || body.studentId !== undefined || body.departmentCode !== undefined) {
+    if (
+      body.name !== undefined ||
+      body.email !== undefined ||
+      body.studentId !== undefined ||
+      body.departmentCode !== undefined ||
+      body.phone !== undefined
+    ) {
       const merged = {
         name: String(body.name ?? existing.name),
         email: String(body.email ?? existing.email),
         studentId: String(body.studentId ?? existing.studentId),
         departmentCode: String(body.departmentCode ?? existing.departmentCode),
+        phone: String(body.phone ?? existing.phone ?? ''),
       };
       const validation = validateStudentInput(merged);
       if (!validation.valid) {
@@ -40,15 +47,13 @@ export async function PATCH(
       patch.email = merged.email.trim();
       patch.studentId = merged.studentId.trim().toUpperCase();
       patch.departmentCode = merged.departmentCode.trim();
+      patch.phone = merged.phone.trim();
     }
     if (body.year !== undefined && [1, 2, 3, 4].includes(Number(body.year))) {
       patch.year = Number(body.year) as 1 | 2 | 3 | 4;
     }
     if (body.status !== undefined && ['Active', 'Inactive', 'Suspended'].includes(body.status)) {
       patch.status = body.status as AccountStatus;
-    }
-    if (body.phone !== undefined) {
-      patch.phone = body.phone ? String(body.phone).trim() : undefined;
     }
 
     const state = await updateStudentRecord(id, patch);

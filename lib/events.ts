@@ -54,6 +54,7 @@ interface EventRow {
   status: EventStatus;
   department_code: string | null;
   eligible_departments_json: string;
+  organization_id: string | null;
   association_name: string | null;
   eligible_branches_json: string;
   eligibility_mode: EventEligibilityMode;
@@ -183,6 +184,7 @@ function mapEventRow(row: EventRow): EventRecord {
     status: row.status,
     departmentCode: row.department_code ?? undefined,
     eligibleDepartments: parseJsonSafe<string[]>(row.eligible_departments_json, []),
+    organizationId: row.organization_id ?? undefined,
     associationName: row.association_name ?? undefined,
     eligibleBranches: parseJsonSafe<string[]>(row.eligible_branches_json, []),
     eligibilityMode: row.eligibility_mode,
@@ -357,6 +359,7 @@ export interface CreateOrUpdateEventInput {
   eventType: EventType;
   departmentCode?: string;
   eligibleDepartments?: string[];
+  organizationId?: string;
   associationName?: string;
   eligibleBranches?: string[];
   eligibilityMode: EventEligibilityMode;
@@ -454,14 +457,14 @@ export async function createEventRecord(
   db.prepare(
     `INSERT INTO events (
        id, event_code, name, description, category, event_type, status, department_code,
-       eligible_departments_json, association_name, eligible_branches_json, eligibility_mode, eligibility_notes,
+       eligible_departments_json, organization_id, association_name, eligible_branches_json, eligibility_mode, eligibility_notes,
        poster_url, poster_file_name, event_date, start_time, end_time, venue,
        registration_open_date, registration_close_date, max_capacity, require_approval,
        organizer_name, organizer_email, contact_info, instructions,
        assigned_admin_ids_json, assigned_admin_names_json,
        certificate_eligibility_rule, default_certificate_template_id, custom_fields_json, reminder_config_json,
        published_at, cancelled_reason, created_by_id, created_by_name, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
   ).run(
     id,
     eventCode,
@@ -472,6 +475,7 @@ export async function createEventRecord(
     initialStatus,
     input.departmentCode?.trim() || null,
     JSON.stringify(input.eligibleDepartments ?? (input.departmentCode ? [input.departmentCode] : [])),
+    input.organizationId?.trim() || null,
     input.associationName?.trim() || null,
     JSON.stringify(input.eligibleBranches ?? []),
     input.eligibilityMode,
@@ -561,6 +565,7 @@ export async function updateEventRecord(
     eventType: patch.eventType ?? existing.eventType,
     departmentCode: patch.departmentCode !== undefined ? patch.departmentCode : existing.departmentCode,
     eligibleDepartments: patch.eligibleDepartments ?? existing.eligibleDepartments,
+    organizationId: patch.organizationId !== undefined ? patch.organizationId : existing.organizationId,
     associationName: patch.associationName !== undefined ? patch.associationName : existing.associationName,
     eligibleBranches: patch.eligibleBranches ?? existing.eligibleBranches,
     eligibilityMode: patch.eligibilityMode ?? existing.eligibilityMode,
@@ -602,7 +607,7 @@ export async function updateEventRecord(
   db.prepare(
     `UPDATE events SET
        name = ?, description = ?, category = ?, event_type = ?, status = ?,
-       department_code = ?, eligible_departments_json = ?, association_name = ?,
+       department_code = ?, eligible_departments_json = ?, organization_id = ?, association_name = ?,
        eligible_branches_json = ?, eligibility_mode = ?, eligibility_notes = ?,
        poster_url = ?, poster_file_name = ?, event_date = ?, start_time = ?, end_time = ?, venue = ?,
        registration_open_date = ?, registration_close_date = ?, max_capacity = ?, require_approval = ?,
@@ -620,6 +625,7 @@ export async function updateEventRecord(
     nextStatus,
     merged.departmentCode?.trim() || null,
     JSON.stringify(merged.eligibleDepartments ?? []),
+    merged.organizationId?.trim() || null,
     merged.associationName?.trim() || null,
     JSON.stringify(merged.eligibleBranches ?? []),
     merged.eligibilityMode,

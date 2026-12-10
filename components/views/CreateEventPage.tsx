@@ -31,6 +31,7 @@ import type {
   EventEligibilityMode,
   EventRecord,
   EventType,
+  OrganizationRecord,
   UserAccount,
 } from '@/types/buildx';
 
@@ -75,6 +76,9 @@ export function CreateEventPage({
   );
   const [departmentCode, setDepartmentCode] = useState(
     existingEvent?.departmentCode ?? state.departments[0]?.code ?? 'CSE',
+  );
+  const [organizationId, setOrganizationId] = useState(
+    existingEvent?.organizationId ?? '',
   );
   const [associationName, setAssociationName] = useState(
     existingEvent?.associationName ?? '',
@@ -143,14 +147,21 @@ export function CreateEventPage({
 
   const [assignableAdmins, setAssignableAdmins] = useState<UserAccount[]>([]);
   const [templates, setTemplates] = useState<CertificateTemplate[]>([]);
+  const [organizations, setOrganizations] = useState<OrganizationRecord[]>([]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const departmentsRef = useRef(state.departments);
+  useEffect(() => {
+    departmentsRef.current = state.departments;
+  }, [state.departments]);
+
   useEffect(() => {
     void (async () => {
-      const [evRes, certRes] = await Promise.all([
+      const [evRes, certRes, orgRes] = await Promise.all([
         fetch('/api/events', { cache: 'no-store' }),
         fetch('/api/certificates/templates', { cache: 'no-store' }),
+        fetch('/api/organizations', { cache: 'no-store' }),
       ]);
       if (evRes.ok) {
         const data = (await evRes.json()) as { assignableAdmins?: UserAccount[] };
@@ -160,8 +171,30 @@ export function CreateEventPage({
         const data = (await certRes.json()) as { templates?: CertificateTemplate[] };
         setTemplates(data.templates ?? []);
       }
+      if (orgRes.ok) {
+        const data = (await orgRes.json()) as { organizations?: OrganizationRecord[] };
+        const orgList = data.organizations ?? [];
+        setOrganizations(orgList);
+        if (!existingEvent && typeof window !== 'undefined') {
+          const prefillOrgId = new URLSearchParams(window.location.search).get('org');
+          if (prefillOrgId) {
+            const matched = orgList.find((o) => o.id === prefillOrgId);
+            if (matched) {
+              setEventType('Association-Level');
+              setOrganizationId(matched.id);
+              setAssociationName(matched.name);
+              const matchedDept = departmentsRef.current.find((d) =>
+                matched.departmentScope.toUpperCase().includes(d.code),
+              );
+              if (matchedDept) {
+                setDepartmentCode(matchedDept.code);
+              }
+            }
+          }
+        }
+      }
     })();
-  }, []);
+  }, [existingEvent]);
 
   const handleUploadPoster = async (file: File) => {
     setUploadingPoster(true);
@@ -221,6 +254,10 @@ export function CreateEventPage({
         departmentCode: departmentCode || undefined,
         eligibleDepartments:
           eligibilityMode === 'all' ? [] : eligibleDepartments,
+        organizationId:
+          eventType === 'Association-Level' && organizationId
+            ? organizationId
+            : undefined,
         associationName: associationName.trim() || undefined,
         eligibleBranches: eligibleBranchesText
           .split(',')
@@ -444,14 +481,45 @@ export function CreateEventPage({
               </div>
 
               {eventType === 'Association-Level' && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="evt-assoc">Association / Club Name</Label>
-                  <Input
-                    id="evt-assoc"
-                    value={associationName}
-                    onChange={(e) => setAssociationName(e.target.value)}
-                    placeholder="e.g. IEEE Student Chapter / Robotics Society"
-                  />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="evt-org-select">Host Organization (Optional)</Label>
+                    <select
+                      id="evt-org-select"
+                      value={organizationId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setOrganizationId(nextId);
+                        const org = organizations.find((o) => o.id === nextId);
+                        if (org) {
+                          setAssociationName(org.name);
+                          const matchedDept = state.departments.find((d) =>
+                            org.departmentScope.toUpperCase().includes(d.code),
+                          );
+                          if (matchedDept) {
+                            setDepartmentCode(matchedDept.code);
+                          }
+                        }
+                      }}
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                    >
+                      <option value="">Custom / Unlinked Association</option>
+                      {organizations.map((org) => (
+                        <option key={org.id} value={org.id}>
+                          {org.code} — {org.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="evt-assoc">Association / Club Name</Label>
+                    <Input
+                      id="evt-assoc"
+                      value={associationName}
+                      onChange={(e) => setAssociationName(e.target.value)}
+                      placeholder="e.g. Google Developer Groups / IEEE Chapter"
+                    />
+                  </div>
                 </div>
               )}
 

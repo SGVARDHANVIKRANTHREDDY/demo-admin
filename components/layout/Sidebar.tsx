@@ -16,6 +16,7 @@ import {
   HelpCircle,
   LayoutDashboard,
   Mail,
+  Network,
   ScrollText,
   Settings,
   Sparkles,
@@ -177,6 +178,12 @@ function SidebarInner() {
           label: 'Ticket Management',
           icon: Ticket,
           badge: activeTicketsCount,
+        },
+        {
+          path: '/organizations',
+          label: 'Organizations',
+          icon: Network,
+          badge: state.organizationsCount,
         },
         {
           path: '/events',

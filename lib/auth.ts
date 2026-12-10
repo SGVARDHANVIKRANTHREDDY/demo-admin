@@ -26,6 +26,7 @@ function mapUserRow(row: Record<string, unknown>): StoredUserRow {
       ? (JSON.parse(String(row.department_scopes_json)) as string[])
       : undefined,
     studentId: row.student_id ? String(row.student_id) : undefined,
+    phone: row.phone ? String(row.phone) : undefined,
     active: Boolean(row.active),
     hasPassword: Boolean(row.password_hash),
     passwordHash: row.password_hash ? String(row.password_hash) : null,
@@ -44,6 +45,7 @@ export function stripUserSecrets(row: StoredUserRow): UserAccount {
     departmentCode: row.departmentCode,
     departmentScopes: row.departmentScopes,
     studentId: row.studentId,
+    phone: row.phone,
     active: row.active,
     hasPassword: Boolean(row.passwordHash),
     createdAt: row.createdAt,

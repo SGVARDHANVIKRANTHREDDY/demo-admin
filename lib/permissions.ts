@@ -448,4 +448,11 @@ export function canManageImports(user: UserAccount): boolean {
   return user.active && (user.role === 'super_admin' || user.role === 'admin');
 }
 
+export function canViewOrganizations(user: UserAccount): boolean {
+  return Boolean(user.active);
+}
+
+export function canManageOrganizations(user: UserAccount): boolean {
+  return Boolean(user.active && (user.role === 'super_admin' || user.role === 'admin'));
+}
 

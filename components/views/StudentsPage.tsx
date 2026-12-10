@@ -108,6 +108,7 @@ export function StudentsPage() {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [drawerStudent, setDrawerStudent] = useState<Student | null>(null);
+  const [drawerStaff, setDrawerStaff] = useState<UserAccount | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [staffAccounts, setStaffAccounts] = useState<UserAccount[]>([]);
@@ -169,6 +170,7 @@ export function StudentsPage() {
       return (
         acc.name.toLowerCase().includes(q) ||
         acc.email.toLowerCase().includes(q) ||
+        (acc.phone ?? '').toLowerCase().includes(q) ||
         acc.role.toLowerCase().includes(q)
       );
     });
@@ -254,7 +256,7 @@ export function StudentsPage() {
         departmentCode: formState.departmentCode,
         year: formState.year,
         status: formState.status,
-        phone: formState.phone.trim() || undefined,
+        phone: formState.phone.trim(),
       });
     } else {
       ok = await addStudent({
@@ -264,7 +266,7 @@ export function StudentsPage() {
         departmentCode: formState.departmentCode,
         year: formState.year,
         status: formState.status,
-        phone: formState.phone.trim() || undefined,
+        phone: formState.phone.trim(),
         gpa: '8.5',
       });
       if (ok) setPage(1);
@@ -603,20 +605,35 @@ export function StudentsPage() {
                   <TableHead className="px-5">Account Holder</TableHead>
                   <TableHead className="px-5">Role</TableHead>
                   <TableHead className="px-5">Department</TableHead>
+                  <TableHead className="px-5">Phone</TableHead>
                   <TableHead className="px-5">Status</TableHead>
+                  <TableHead className="px-5 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredStaff.map((acc) => (
-                  <TableRow key={acc.id}>
+                  <TableRow
+                    key={acc.id}
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest('button, a, input, [role="menuitem"]')) return;
+                      setDrawerStaff(acc);
+                    }}
+                    className="cursor-pointer"
+                  >
                     <TableCell className="px-5 py-3.5">
-                      <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setDrawerStaff(acc)}
+                        className="group flex cursor-pointer items-center gap-3 text-left"
+                      >
                         <AvatarMonogram name={acc.name} size="sm" tone="accent" />
                         <div>
-                          <p className="font-semibold text-slate-900">{acc.name}</p>
+                          <p className="font-semibold text-slate-900 transition-colors group-hover:text-[#1a73e8]">
+                            {acc.name}
+                          </p>
                           <p className="text-[11px] text-slate-500">{acc.email}</p>
                         </div>
-                      </div>
+                      </button>
                     </TableCell>
                     <TableCell className="px-5 py-3.5">
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/80 bg-[#eef5ff] px-2.5 py-0.5 text-[11px] font-semibold text-[#1d4ed8]">
@@ -627,8 +644,22 @@ export function StudentsPage() {
                     <TableCell className="px-5 py-3.5 font-medium text-slate-700">
                       {acc.departmentCode ?? 'Institution-wide'}
                     </TableCell>
+                    <TableCell className="px-5 py-3.5 font-mono text-xs text-slate-600 tabular-nums">
+                      {acc.phone ?? '—'}
+                    </TableCell>
                     <TableCell className="px-5 py-3.5">
                       <StatusTag status={acc.active ? 'Active' : 'Inactive'} />
+                    </TableCell>
+                    <TableCell className="px-5 py-3.5 text-right">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setDrawerStaff(acc)}
+                        className="text-xs font-medium text-[#1a73e8] hover:text-[#1558b0]"
+                      >
+                        View profile
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -664,7 +695,20 @@ export function StudentsPage() {
             </TableHeader>
             <TableBody>
               {paginated.map((s) => (
-                <TableRow key={s.id}>
+                <TableRow
+                  key={s.id}
+                  onClick={(e) => {
+                    if (
+                      (e.target as HTMLElement).closest(
+                        'button, a, input, [role="checkbox"], [role="menuitem"]',
+                      )
+                    ) {
+                      return;
+                    }
+                    setDrawerStudent(s);
+                  }}
+                  className="cursor-pointer"
+                >
                   <TableCell className="px-5 py-3">
                     <Checkbox
                       aria-label={`Select ${s.name}`}
@@ -908,15 +952,17 @@ export function StudentsPage() {
 
             <div className="space-y-1.5">
               <Label htmlFor="stu-phone" className="text-xs">
-                Phone (optional)
+                Phone number <span className="text-rose-600">*</span>
               </Label>
               <Input
                 id="stu-phone"
-                type="text"
+                type="tel"
+                required
                 value={formState.phone}
                 onChange={(e) => setFormState((f) => ({ ...f, phone: e.target.value }))}
                 placeholder="+91 98450 00000"
               />
+              {formErrors.phone && <p className="text-xs text-rose-600">{formErrors.phone}</p>}
             </div>
 
             <DialogFooter>
@@ -962,29 +1008,37 @@ export function StudentsPage() {
               </div>
 
               <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-[#f8faff] text-xs">
-                <div className="flex justify-between px-4 py-3">
+                <div className="flex justify-between gap-4 px-4 py-3">
                   <dt className="text-slate-500">Student ID</dt>
                   <dd className="font-mono font-medium text-slate-900">{drawerStudent.studentId}</dd>
                 </div>
-                <div className="flex justify-between px-4 py-3">
+                <div className="flex justify-between gap-4 px-4 py-3">
+                  <dt className="text-slate-500">Email ID</dt>
+                  <dd className="break-all font-medium text-slate-900">{drawerStudent.email}</dd>
+                </div>
+                <div className="flex justify-between gap-4 px-4 py-3">
+                  <dt className="text-slate-500">Phone Number</dt>
+                  <dd className="font-mono font-medium text-slate-900">{drawerStudent.phone}</dd>
+                </div>
+                <div className="flex justify-between gap-4 px-4 py-3">
                   <dt className="text-slate-500">Department</dt>
                   <dd className="font-medium text-slate-900">{drawerStudent.departmentCode}</dd>
                 </div>
-                <div className="flex justify-between px-4 py-3">
+                <div className="flex justify-between gap-4 px-4 py-3">
                   <dt className="text-slate-500">Enrollment Year</dt>
                   <dd className="font-medium text-slate-900">Year {drawerStudent.year}</dd>
                 </div>
-                <div className="flex justify-between px-4 py-3">
+                <div className="flex justify-between gap-4 px-4 py-3">
                   <dt className="text-slate-500">Current CGPA</dt>
                   <dd className="font-mono font-medium text-slate-900">{drawerStudent.gpa ?? '8.5'}</dd>
                 </div>
-                <div className="flex justify-between px-4 py-3">
+                <div className="flex justify-between gap-4 px-4 py-3">
                   <dt className="text-slate-500">Submitted Projects</dt>
                   <dd className="font-mono font-medium text-slate-900">
                     {drawerStudent.projectsCount}
                   </dd>
                 </div>
-                <div className="flex justify-between px-4 py-3">
+                <div className="flex justify-between gap-4 px-4 py-3">
                   <dt className="text-slate-500">Joined</dt>
                   <dd className="font-medium text-slate-900">
                     {formatDisplayDate(drawerStudent.joinedDate)}
@@ -1020,6 +1074,73 @@ export function StudentsPage() {
                   {drawerStudent.status === 'Active' ? 'Suspend account' : 'Activate account'}
                 </Button>
               </div>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {/* Staff / Institutional Account Profile Drawer */}
+      <Sheet
+        open={Boolean(drawerStaff)}
+        onOpenChange={(open) => !open && setDrawerStaff(null)}
+      >
+        <SheetContent side="right" className="sm:max-w-md">
+          <SheetHeader className="border-b border-slate-100 pb-4">
+            <SheetTitle>{drawerStaff?.name ?? 'Account profile'}</SheetTitle>
+            <SheetDescription className="text-xs">
+              {drawerStaff ? ROLE_LABEL[drawerStaff.role] ?? drawerStaff.role : ''}
+            </SheetDescription>
+          </SheetHeader>
+
+          {drawerStaff && (
+            <div className="space-y-6 p-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <AvatarMonogram name={drawerStaff.name} size="lg" tone="accent" />
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">{drawerStaff.name}</p>
+                    <p className="text-xs text-slate-500">{drawerStaff.email}</p>
+                  </div>
+                </div>
+                <StatusTag status={drawerStaff.active ? 'Active' : 'Inactive'} />
+              </div>
+
+              <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-[#f8faff] text-xs">
+                <div className="flex justify-between gap-4 px-4 py-3">
+                  <dt className="text-slate-500">Role</dt>
+                  <dd className="font-medium text-slate-900">
+                    {ROLE_LABEL[drawerStaff.role] ?? drawerStaff.role}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4 px-4 py-3">
+                  <dt className="text-slate-500">Email ID</dt>
+                  <dd className="break-all font-medium text-slate-900">{drawerStaff.email}</dd>
+                </div>
+                <div className="flex justify-between gap-4 px-4 py-3">
+                  <dt className="text-slate-500">Phone Number</dt>
+                  <dd className="font-mono font-medium text-slate-900">
+                    {drawerStaff.phone ?? '—'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4 px-4 py-3">
+                  <dt className="text-slate-500">Department</dt>
+                  <dd className="font-medium text-slate-900">
+                    {drawerStaff.departmentCode ?? 'Institution-wide'}
+                  </dd>
+                </div>
+                {drawerStaff.title && (
+                  <div className="flex justify-between gap-4 px-4 py-3">
+                    <dt className="text-slate-500">Designation</dt>
+                    <dd className="text-right font-medium text-slate-900">{drawerStaff.title}</dd>
+                  </div>
+                )}
+                <div className="flex justify-between gap-4 px-4 py-3">
+                  <dt className="text-slate-500">Joined</dt>
+                  <dd className="font-medium text-slate-900">
+                    {formatDisplayDate(drawerStaff.createdAt)}
+                  </dd>
+                </div>
+              </dl>
             </div>
           )}
         </SheetContent>

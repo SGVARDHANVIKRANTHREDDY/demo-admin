@@ -115,18 +115,31 @@ test('validators catch invalid inputs and accept valid submissions', () => {
     email: 'invalid-email',
     studentId: '12',
     departmentCode: '',
+    phone: '',
   });
   assert.equal(badStudent.valid, false);
   assert.ok(badStudent.errors.name);
   assert.ok(badStudent.errors.email);
   assert.ok(badStudent.errors.studentId);
   assert.ok(badStudent.errors.departmentCode);
+  assert.ok(badStudent.errors.phone);
+
+  const badPhoneStudent = validateStudentInput({
+    name: 'Ananya Sharma',
+    email: 'ananya@student.buildx.edu',
+    studentId: 'BX2026CS104',
+    departmentCode: 'CSE',
+    phone: '123',
+  });
+  assert.equal(badPhoneStudent.valid, false);
+  assert.ok(badPhoneStudent.errors.phone);
 
   const goodStudent = validateStudentInput({
     name: 'Ananya Sharma',
     email: 'ananya@student.buildx.edu',
     studentId: 'BX2026CS104',
     departmentCode: 'CSE',
+    phone: '+91 98450 12345',
   });
   assert.equal(goodStudent.valid, true);
 

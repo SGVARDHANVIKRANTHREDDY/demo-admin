@@ -51,6 +51,9 @@ export const PERMISSION_SCOPES = [
   'certificates:distribute',
   'import:manage',
   'import:presets',
+  // Organizations & Clubs
+  'organizations:read',
+  'organizations:manage',
 ] as const;
 
 export type PermissionScope = (typeof PERMISSION_SCOPES)[number];
@@ -65,7 +68,7 @@ export interface Student {
   year: 1 | 2 | 3 | 4;
   status: AccountStatus;
   joinedDate: string; // ISO YYYY-MM-DD
-  phone?: string;
+  phone: string;
   gpa?: string;
   projectsCount: number;
 }
@@ -270,7 +273,10 @@ export type AuditActionType =
   | 'Task Updated'
   | 'Certificate Issued'
   | 'Certificate Revoked'
-  | 'Bulk Import';
+  | 'Bulk Import'
+  | 'Organization Created'
+  | 'Organization Updated'
+  | 'Organization Roster Updated';
 
 export interface AuditLogEntry {
   id: string;
@@ -351,6 +357,7 @@ export interface UserAccount {
   departmentCode?: string;
   departmentScopes?: string[];
   studentId?: string;
+  phone?: string;
   active: boolean;
   hasPassword?: boolean;
   createdAt: string;
@@ -652,6 +659,7 @@ export interface EventRecord {
   status: EventStatus;
   departmentCode?: string;
   eligibleDepartments: string[];
+  organizationId?: string;
   associationName?: string;
   eligibleBranches: string[];
   eligibilityMode: EventEligibilityMode;
@@ -1008,6 +1016,65 @@ export interface EventSummaryStats {
   certificatesIssued: number;
 }
 
+export type OrganizationHierarchyTier =
+  | 'President'
+  | 'Vice President'
+  | 'Core Member'
+  | 'Executive'
+  | 'Member';
+
+export type OrganizationStatus = 'Active' | 'Recruiting' | 'Inactive';
+
+export interface OrganizationRecord {
+  id: string;
+  code: string;
+  name: string;
+  tagline: string;
+  description: string;
+  category: string;
+  departmentScope: string;
+  facultyAdvisor: string;
+  contactEmail: string;
+  contactPhone: string;
+  location: string;
+  foundedYear: number;
+  bannerUrl?: string;
+  bannerFileName?: string;
+  status: OrganizationStatus;
+  createdById?: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  leadsCount?: number;
+  studentsCount?: number;
+  membersCount?: number;
+  eventsCount?: number;
+}
+
+export interface OrganizationMember {
+  id: string;
+  organizationId: string;
+  name: string;
+  email: string;
+  phone: string;
+  hierarchyTier: OrganizationHierarchyTier;
+  roleTitle: string;
+  studentId?: string;
+  departmentCode: string;
+  academicYear?: 1 | 2 | 3 | 4;
+  bio?: string;
+  joinedDate: string;
+  status: 'Active' | 'Inactive';
+}
+
+export interface OrganizationDetailBundle {
+  organization: OrganizationRecord;
+  members: OrganizationMember[];
+  leads: OrganizationMember[];
+  students: OrganizationMember[];
+  events: EventRecord[];
+}
+
 export interface BuildXState {
   students: Student[];
   departments: Department[];
@@ -1028,5 +1095,6 @@ export interface BuildXState {
   currentUser?: UserAccount;
   ticketStats?: TicketSummaryStats;
   eventStats?: EventSummaryStats;
+  organizationsCount?: number;
   storageHealth?: StorageHealthInfo;
 }

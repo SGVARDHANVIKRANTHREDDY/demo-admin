@@ -18,10 +18,11 @@ export async function GET(req: NextRequest) {
     searchParams.get('status') ?? 'all',
   );
   const csv = formatCsv(
-    ['Name', 'Email', 'Student ID', 'Department', 'Year', 'Status', 'Joined'],
+    ['Name', 'Email', 'Phone', 'Student ID', 'Department', 'Year', 'Status', 'Joined'],
     filtered.map((s) => [
       s.name,
       s.email,
+      s.phone,
       s.studentId,
       s.departmentCode,
       `Year ${s.year}`,

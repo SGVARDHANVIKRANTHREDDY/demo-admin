@@ -102,7 +102,8 @@ export function filterStudents(
       q &&
       !s.name.toLowerCase().includes(q) &&
       !s.email.toLowerCase().includes(q) &&
-      !s.studentId.toLowerCase().includes(q)
+      !s.studentId.toLowerCase().includes(q) &&
+      !(s.phone ?? '').toLowerCase().includes(q)
     ) {
       return false;
     }
@@ -224,6 +225,7 @@ export function validateStudentInput(input: {
   email: string;
   studentId: string;
   departmentCode: string;
+  phone: string;
 }): ValidationResult {
   const errors: Record<string, string> = {};
   if (!input.name.trim()) {
@@ -237,6 +239,13 @@ export function validateStudentInput(input: {
   }
   if (!input.departmentCode.trim()) {
     errors.departmentCode = 'Select a department.';
+  }
+  const cleanPhone = (input.phone ?? '').trim();
+  const phoneDigits = cleanPhone.replace(/\D/g, '');
+  if (!cleanPhone) {
+    errors.phone = 'Phone number is required.';
+  } else if (/[a-zA-Z]/.test(cleanPhone) || phoneDigits.length < 7 || phoneDigits.length > 15) {
+    errors.phone = 'Enter a valid phone number (7–15 digits).';
   }
   return { valid: Object.keys(errors).length === 0, errors };
 }

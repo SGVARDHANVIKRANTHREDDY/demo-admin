@@ -281,6 +281,10 @@ function buildPublicStateEnvelope(
   const storageHealth = resolveDatabaseLocation();
   const ticketStats = resolvedUser ? getTicketSummaryStatsForUser(resolvedUser) : undefined;
   const eventStats = getQuickEventStatsSnapshot();
+  const orgRow = getDb().prepare('SELECT COUNT(*) AS cnt FROM organizations').get() as
+    | { cnt: number }
+    | undefined;
+  const organizationsCount = Number(orgRow?.cnt ?? 0);
 
   if (resolvedUser?.role === 'student') {
     const ownStudents = rawState.students.filter(
@@ -313,6 +317,7 @@ function buildPublicStateEnvelope(
       currentUser: resolvedUser,
       ticketStats,
       eventStats,
+      organizationsCount,
       storageHealth,
     };
   }
@@ -323,6 +328,7 @@ function buildPublicStateEnvelope(
     currentUser: resolvedUser,
     ticketStats,
     eventStats,
+    organizationsCount,
     storageHealth,
   };
 }

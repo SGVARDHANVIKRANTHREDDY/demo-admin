@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
       email: String(body.email ?? ''),
       studentId: String(body.studentId ?? ''),
       departmentCode: String(body.departmentCode ?? ''),
+      phone: String(body.phone ?? ''),
     });
     if (!validation.valid) {
       return NextResponse.json({ errors: validation.errors }, { status: 400 });
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest) {
       departmentCode: String(body.departmentCode).trim(),
       year: validYear,
       status: validStatus,
-      phone: body.phone ? String(body.phone).trim() : undefined,
+      phone: String(body.phone).trim(),
       gpa: body.gpa ? String(body.gpa).trim() : '8.5',
     });
 

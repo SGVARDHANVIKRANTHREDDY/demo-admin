@@ -1478,6 +1478,8 @@ export const INITIAL_BUILDX_STATE: BuildXState = {
         'certificates:distribute',
         'import:manage',
         'import:presets',
+        'organizations:read',
+        'organizations:manage',
       ],
     },
     {
@@ -1498,6 +1500,7 @@ export const INITIAL_BUILDX_STATE: BuildXState = {
         'tickets:reply',
         'audit:read',
         'events:read',
+        'organizations:read',
       ],
     },
     {
@@ -1516,6 +1519,7 @@ export const INITIAL_BUILDX_STATE: BuildXState = {
         'tickets:review_project',
         'tickets:reply',
         'events:read',
+        'organizations:read',
       ],
     },
     {
@@ -1530,6 +1534,7 @@ export const INITIAL_BUILDX_STATE: BuildXState = {
         'tickets:reply',
         'tickets:reopen',
         'events:read',
+        'organizations:read',
       ],
     },
   ],

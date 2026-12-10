@@ -123,15 +123,57 @@ export function getDb(): DatabaseSync {
 
   fs.mkdirSync(path.dirname(loc.dbPath), { recursive: true });
   const { DatabaseSync } = loadSqliteModule();
-  const db = new DatabaseSync(loc.dbPath);
 
-  db.exec('PRAGMA journal_mode = WAL;');
-  db.exec('PRAGMA synchronous = NORMAL;');
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA busy_timeout = 5000;');
+  const openAndMigrate = (): DatabaseSync => {
+    const conn = new DatabaseSync(loc.dbPath);
+    try {
+      conn.exec('PRAGMA journal_mode = DELETE;');
+      conn.exec('PRAGMA synchronous = NORMAL;');
+      conn.exec('PRAGMA foreign_keys = ON;');
+      conn.exec('PRAGMA busy_timeout = 5000;');
+      if (loc.dbPath !== ':memory:') {
+        const checkRow = conn.prepare('PRAGMA quick_check;').get() as
+          | { quick_check?: string }
+          | undefined;
+        if (checkRow?.quick_check !== 'ok') {
+          throw new Error('database disk image is malformed');
+        }
+      }
+      runMigrations(conn);
+      seedInitialDataIfNeeded(conn);
+      return conn;
+    } catch (innerErr) {
+      try {
+        conn.close();
+      } catch {
+        // ignore close errors
+      }
+      throw innerErr;
+    }
+  };
 
-  runMigrations(db);
-  seedInitialDataIfNeeded(db);
+  let db: DatabaseSync;
+  try {
+    db = openAndMigrate();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : '';
+    if (
+      loc.dbPath !== ':memory:' &&
+      (msg.includes('malformed') ||
+        msg.includes('not a database') ||
+        msg.includes('corrupt'))
+    ) {
+      for (const suffix of ['', '-wal', '-shm', '-journal']) {
+        const target = `${loc.dbPath}${suffix}`;
+        if (fs.existsSync(target)) {
+          fs.rmSync(target, { force: true });
+        }
+      }
+      db = openAndMigrate();
+    } else {
+      throw err;
+    }
+  }
 
   globalForDb.__buildxSqlite = db;
   globalForDb.__buildxSqlitePath = loc.dbPath;
@@ -624,6 +666,75 @@ function runMigrations(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+
+  if (!applied.has(3)) {
+    const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+    const hasPhoneCol = userCols.some((c) => c.name === 'phone');
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ${hasPhoneCol ? '' : 'ALTER TABLE users ADD COLUMN phone TEXT;'}
+      INSERT INTO schema_migrations (version, name, applied_at)
+      VALUES (3, 'mandatory_user_phone_numbers', '${nowStamp()}');
+      COMMIT;
+    `);
+  }
+
+  if (!applied.has(4)) {
+    const eventCols = db.prepare('PRAGMA table_info(events)').all() as Array<{ name: string }>;
+    const hasOrgIdCol = eventCols.some((c) => c.name === 'organization_id');
+    db.exec(`
+      BEGIN IMMEDIATE;
+
+      CREATE TABLE IF NOT EXISTS organizations (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL,
+        name TEXT UNIQUE NOT NULL,
+        tagline TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL,
+        department_scope TEXT NOT NULL,
+        faculty_advisor TEXT NOT NULL,
+        contact_email TEXT NOT NULL,
+        contact_phone TEXT NOT NULL,
+        location TEXT NOT NULL,
+        founded_year INTEGER NOT NULL,
+        banner_url TEXT,
+        banner_file_name TEXT,
+        status TEXT NOT NULL DEFAULT 'Active',
+        created_by_id TEXT,
+        created_by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS organization_members (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        hierarchy_tier TEXT NOT NULL,
+        role_title TEXT NOT NULL,
+        student_id TEXT,
+        department_code TEXT NOT NULL,
+        academic_year INTEGER,
+        bio TEXT,
+        joined_date TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Active',
+        FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+      );
+
+      ${hasOrgIdCol ? '' : 'ALTER TABLE events ADD COLUMN organization_id TEXT;'}
+
+      CREATE INDEX IF NOT EXISTS idx_org_members_org ON organization_members(organization_id, hierarchy_tier);
+      CREATE INDEX IF NOT EXISTS idx_events_org ON events(organization_id);
+
+      INSERT INTO schema_migrations (version, name, applied_at)
+      VALUES (4, 'organizations_and_member_hierarchy', '${nowStamp()}');
+
+      COMMIT;
+    `);
+  }
 }
 
 export function allocateNextTicketNumber(db: DatabaseSync): string {
@@ -705,6 +816,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       role: 'super_admin',
       title: 'Chief Platform Administrator',
       departmentScopes: state.departments.map((d) => d.code),
+      phone: '+91 98450 10001',
       active: true,
       createdAt: '2026-08-01',
       ...makeDefaultAuth(),
@@ -717,6 +829,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: 'Senior Review Admin · AI & CS',
       departmentCode: 'CSM',
       departmentScopes: ['CSM', 'CSE', 'CSD'],
+      phone: '+91 98450 10002',
       active: true,
       createdAt: '2026-08-10',
       ...makeDefaultAuth(),
@@ -729,6 +842,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: 'Operations Admin · Civil & Mech',
       departmentCode: 'CIVIL',
       departmentScopes: ['CIVIL', 'MECH'],
+      phone: '+91 98450 10003',
       active: true,
       createdAt: '2026-08-12',
       ...makeDefaultAuth(),
@@ -741,6 +855,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: 'Technical Admin · Core Engineering',
       departmentCode: 'EEE',
       departmentScopes: ['EEE', 'ECE', 'MECH'],
+      phone: '+91 98450 10004',
       active: true,
       createdAt: '2026-08-14',
       ...makeDefaultAuth(),
@@ -753,6 +868,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: 'Security & Support Admin · IT & Cyber',
       departmentCode: 'IT',
       departmentScopes: ['IT', 'CSC'],
+      phone: '+91 98450 10005',
       active: true,
       createdAt: '2026-08-16',
       ...makeDefaultAuth(),
@@ -771,16 +887,17 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       email: pri.email.trim(),
       role: 'principal',
       title: `Principal · ${pri.institution}`,
+      phone: pri.phone,
       active: pri.active,
       createdAt: pri.joinedDate || stamp,
       ...makeDefaultAuth(),
     });
   }
 
-  for (const dept of state.departments) {
-    if (!dept.hodName || !dept.hodEmail) continue;
+  state.departments.forEach((dept, deptIdx) => {
+    if (!dept.hodName || !dept.hodEmail) return;
     const email = dept.hodEmail.trim().toLowerCase();
-    if (seenEmails.has(email)) continue;
+    if (seenEmails.has(email)) return;
     seenEmails.add(email);
     users.push({
       id: `usr-hod-${dept.code.toLowerCase()}`,
@@ -790,11 +907,12 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: `HOD · ${dept.code}`,
       departmentCode: dept.code,
       departmentScopes: [dept.code],
+      phone: `+91 98451 ${String(20100 + deptIdx * 111).slice(0, 5)}`,
       active: dept.status === 'Active',
       createdAt: '2026-08-05',
       ...makeDefaultAuth(),
     });
-  }
+  });
 
   for (const stu of state.students) {
     const email = stu.email.trim().toLowerCase();
@@ -808,6 +926,7 @@ function buildSeedUsersFromState(state: BuildXState): StoredUserRow[] {
       title: `Student · ${stu.departmentCode}`,
       departmentCode: stu.departmentCode,
       studentId: stu.studentId,
+      phone: stu.phone,
       active: stu.status !== 'Suspended',
       createdAt: stu.joinedDate || stamp,
       ...makeDefaultAuth(),
@@ -823,8 +942,13 @@ export function syncSeedUsersIntoDb(db: DatabaseSync, state: BuildXState): void 
   const insertStmt = db.prepare(`
     INSERT OR IGNORE INTO users (
       id, name, email, role, title, department_code, department_scopes_json,
-      student_id, active, password_hash, password_salt, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      student_id, phone, active, password_hash, password_salt, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const backfillPhoneStmt = db.prepare(`
+    UPDATE users
+    SET phone = ?, updated_at = ?
+    WHERE id = ? AND (phone IS NULL OR trim(phone) = '')
   `);
 
   for (const u of users) {
@@ -837,12 +961,16 @@ export function syncSeedUsersIntoDb(db: DatabaseSync, state: BuildXState): void 
       u.departmentCode ?? null,
       u.departmentScopes ? JSON.stringify(u.departmentScopes) : null,
       u.studentId ?? null,
+      u.phone ?? null,
       u.active ? 1 : 0,
       u.passwordHash ?? null,
       u.passwordSalt ?? null,
       u.createdAt,
       stamp,
     );
+    if (u.phone) {
+      backfillPhoneStmt.run(u.phone, stamp, u.id);
+    }
   }
 }
 
@@ -947,11 +1075,19 @@ function seedInitialDataIfNeeded(db: DatabaseSync): void {
     ).run('buildx_state', JSON.stringify(state), nowStamp());
   } else {
     const parsed = JSON.parse(existingKv.value_json) as BuildXState;
+    const seedPhoneById = new Map(INITIAL_BUILDX_STATE.students.map((s) => [s.id, s.phone]));
     state = {
       ...cloneInitialState(),
       ...parsed,
       roles: INITIAL_BUILDX_STATE.roles,
     };
+    state.students = state.students.map((s, idx) => ({
+      ...s,
+      phone:
+        s.phone && s.phone.trim()
+          ? s.phone.trim()
+          : seedPhoneById.get(s.id) ?? `+91 98200 ${String(30100 + idx * 13).slice(0, 5)}`,
+    }));
     db.prepare('UPDATE app_state_kv SET value_json = ? WHERE key = ?').run(
       JSON.stringify(state),
       'buildx_state',
@@ -987,6 +1123,19 @@ function seedInitialDataIfNeeded(db: DatabaseSync): void {
     seedInitialEventsAndCertificates(db, state);
     db.prepare('INSERT INTO app_state_kv (key, value_json, updated_at) VALUES (?, ?, ?)').run(
       'events_seeded_v2',
+      JSON.stringify({ seededAt: nowStamp() }),
+      nowStamp(),
+    );
+  }
+
+  const orgsSeeded = db
+    .prepare('SELECT value_json FROM app_state_kv WHERE key = ?')
+    .get('organizations_seeded_v1') as { value_json: string } | undefined;
+
+  if (!orgsSeeded) {
+    seedInitialOrganizations(db, state);
+    db.prepare('INSERT INTO app_state_kv (key, value_json, updated_at) VALUES (?, ?, ?)').run(
+      'organizations_seeded_v1',
       JSON.stringify({ seededAt: nowStamp() }),
       nowStamp(),
     );
@@ -2376,4 +2525,595 @@ export function seedInitialEventsAndCertificates(db: DatabaseSync, state: BuildX
     );
   }
 }
+
+export function seedInitialOrganizations(db: DatabaseSync, state: BuildXState): void {
+  const existingOrgCount = db
+    .prepare('SELECT COUNT(*) AS cnt FROM organizations')
+    .get() as { cnt: number };
+  if (existingOrgCount.cnt > 0) return;
+
+  const stamp = nowStamp();
+  const orgs = [
+    {
+      id: 'org-gdg',
+      code: 'GDG',
+      name: 'Google Developer Groups',
+      tagline: 'Peer-led Android, Flutter, TensorFlow, Cloud & Gemini AI engineering community.',
+      description:
+        'Google Developer Groups (GDG BuildX) empowers student builders to explore Google Cloud, Firebase, Kotlin/Android, Flutter, and generative AI through hands-on DevFests, study jams, and open-source sprints.',
+      category: 'Developer Community',
+      departmentScope: 'All Engineering Branches',
+      facultyAdvisor: 'Dr. Harishankar',
+      contactEmail: 'gdg@buildx.edu',
+      contactPhone: '+91 98450 21101',
+      location: 'Innovation Hub, Studio 204',
+      foundedYear: 2021,
+      bannerUrl: '/assets/project_thumbnail_ai.png',
+      bannerFileName: 'project_thumbnail_ai.png',
+      status: 'Active',
+    },
+    {
+      id: 'org-mlsc',
+      code: 'MLSC',
+      name: 'Microsoft Learn Student Club',
+      tagline: 'Full-stack TypeScript, Azure Cloud-Native, and Applied AI student chapter.',
+      description:
+        'Microsoft Learn Student Club (MLSC) fosters deep technical mastery across Microsoft Azure, TypeScript, .NET, GitHub Copilot workflows, and scalable cloud-native software architecture through peer mentorship.',
+      category: 'Cloud & AI Community',
+      departmentScope: 'CSE, CSM, CSD & IT',
+      facultyAdvisor: 'Dr. Venkata',
+      contactEmail: 'mlsc@buildx.edu',
+      contactPhone: '+91 98450 21102',
+      location: 'Turing Block, Lab 302',
+      foundedYear: 2022,
+      bannerUrl: '/assets/coding_laptop_with_code_badge.png',
+      bannerFileName: 'coding_laptop_with_code_badge.png',
+      status: 'Active',
+    },
+    {
+      id: 'org-aws',
+      code: 'AWS',
+      name: 'AWS Cloud Club',
+      tagline: 'Cloud architecture, serverless automation, Kubernetes, and DevOps labs.',
+      description:
+        'AWS Cloud Club guides student engineers through distributed systems, Infrastructure-as-Code with AWS CDK, serverless microservices, EKS container orchestration, and cloud certification readiness.',
+      category: 'Cloud & DevOps',
+      departmentScope: 'All Engineering Branches',
+      facultyAdvisor: 'Dr. Siddharth',
+      contactEmail: 'awsclub@buildx.edu',
+      contactPhone: '+91 98450 21103',
+      location: 'Innovation Hub, Cloud Pod 305',
+      foundedYear: 2023,
+      bannerUrl: '/assets/project_thumbnail_drone.png',
+      bannerFileName: 'project_thumbnail_drone.png',
+      status: 'Recruiting',
+    },
+    {
+      id: 'org-gfg',
+      code: 'GFG',
+      name: 'GeeksforGeeks Campus Club',
+      tagline: 'Data structures, algorithmic problem solving, and technical interview mastery.',
+      description:
+        'GeeksforGeeks Campus Club hosts weekly competitive programming contests, system design workshops, and peer placement prep bootcamps across every semester.',
+      category: 'Competitive Coding',
+      departmentScope: 'CSE, CSM, CSD, IT & ECE',
+      facultyAdvisor: 'Dr. Prakash',
+      contactEmail: 'gfg@buildx.edu',
+      contactPhone: '+91 98450 21104',
+      location: 'Turing Block, Room 108',
+      foundedYear: 2020,
+      bannerUrl: '/assets/students_group_hero.png',
+      bannerFileName: 'students_group_hero.png',
+      status: 'Active',
+    },
+    {
+      id: 'org-github',
+      code: 'GCE',
+      name: 'GitHub Campus Experts Club',
+      tagline: 'Open-source maintainership, CI/CD security, and collaborative Git engineering.',
+      description:
+        'GitHub Campus Experts Club builds an open-source culture on campus with maintainer sprints, GitHub Actions workshops, security advisories, and contributor mentorship.',
+      category: 'Open Source',
+      departmentScope: 'All Engineering Branches',
+      facultyAdvisor: 'Dr. Naveen',
+      contactEmail: 'githubexperts@buildx.edu',
+      contactPhone: '+91 98450 21105',
+      location: 'Turing Block, OSS Studio 401',
+      foundedYear: 2022,
+      bannerUrl: '/assets/project_thumbnail_cybersecurity.png',
+      bannerFileName: 'project_thumbnail_cybersecurity.png',
+      status: 'Active',
+    },
+    {
+      id: 'org-ieee',
+      code: 'IEEE',
+      name: 'IEEE Student Branch',
+      tagline: 'Interdisciplinary IEEE robotics, embedded IoT, power electronics, and research symposia.',
+      description:
+        'BuildX IEEE Student Branch connects hardware and software researchers across EEE, ECE, MECH, and CSE through embedded systems labs, paper colloquiums, and engineering hackathons.',
+      category: 'Engineering Society',
+      departmentScope: 'EEE, ECE, MECH & CSE',
+      facultyAdvisor: 'Dr. Balasubramanian',
+      contactEmail: 'ieee@buildx.edu',
+      contactPhone: '+91 98450 21106',
+      location: 'Power Systems Lab, Floor 2',
+      foundedYear: 2018,
+      bannerUrl: '/assets/project_thumbnail_sustainability.png',
+      bannerFileName: 'project_thumbnail_sustainability.png',
+      status: 'Active',
+    },
+  ];
+
+  const insertOrg = db.prepare(`
+    INSERT INTO organizations (
+      id, code, name, tagline, description, category, department_scope,
+      faculty_advisor, contact_email, contact_phone, location, founded_year,
+      banner_url, banner_file_name, status, created_by_id, created_by_name,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const org of orgs) {
+    insertOrg.run(
+      org.id,
+      org.code,
+      org.name,
+      org.tagline,
+      org.description,
+      org.category,
+      org.departmentScope,
+      org.facultyAdvisor,
+      org.contactEmail,
+      org.contactPhone,
+      org.location,
+      org.foundedYear,
+      org.bannerUrl,
+      org.bannerFileName,
+      org.status,
+      'usr-super-1',
+      'Surya',
+      stamp,
+      stamp,
+    );
+  }
+
+  // Helper to resolve real seeded BuildX students reliably
+  const students = state.students.filter((s) => s.status === 'Active');
+  const pickStudent = (idx: number, fallbackIdx: number) =>
+    students[idx % students.length] ?? state.students[fallbackIdx % state.students.length];
+
+  const insertMember = db.prepare(`
+    INSERT INTO organization_members (
+      id, organization_id, name, email, phone, hierarchy_tier, role_title,
+      student_id, department_code, academic_year, bio, joined_date, status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const addRosterForOrg = (
+    orgId: string,
+    offset: number,
+    leadTitles: {
+      presidentTitle: string;
+      vpTitle: string;
+      coreTitles: string[];
+      execTitles: string[];
+    },
+  ) => {
+    const p = pickStudent(offset, 0);
+    const vp = pickStudent(offset + 1, 1);
+    const leadsSpec: Array<{
+      stu: typeof p;
+      tier: string;
+      title: string;
+      bio: string;
+      joined: string;
+    }> = [
+      {
+        stu: p,
+        tier: 'President',
+        title: leadTitles.presidentTitle,
+        bio: `Leads strategic roadmap, faculty coordination, and annual showcase operations for ${orgId.toUpperCase()}.`,
+        joined: '2025-08-12',
+      },
+      {
+        stu: vp,
+        tier: 'Vice President',
+        title: leadTitles.vpTitle,
+        bio: 'Oversees weekly hands-on sessions, cross-branch outreach, and workshop quality reviews.',
+        joined: '2025-08-15',
+      },
+      ...leadTitles.coreTitles.map((title, i) => ({
+        stu: pickStudent(offset + 2 + i, 2 + i),
+        tier: 'Core Member',
+        title,
+        bio: 'Designs curriculum labs, mentors cohort teams, and evaluates hackathon prototypes.',
+        joined: '2025-09-04',
+      })),
+      ...leadTitles.execTitles.map((title, i) => ({
+        stu: pickStudent(offset + 2 + leadTitles.coreTitles.length + i, 5 + i),
+        tier: 'Executive',
+        title,
+        bio: 'Manages event logistics, speaker hospitality, digital promotions, and attendee check-ins.',
+        joined: '2025-10-10',
+      })),
+    ];
+
+    const usedEmails = new Set<string>();
+    leadsSpec.forEach((item, idx) => {
+      usedEmails.add(item.stu.email.toLowerCase());
+      insertMember.run(
+        `orgm-${orgId}-lead-${idx + 1}`,
+        orgId,
+        item.stu.name,
+        item.stu.email,
+        item.stu.phone,
+        item.tier,
+        item.title,
+        item.stu.studentId,
+        item.stu.departmentCode,
+        item.stu.year,
+        item.bio,
+        item.joined,
+        'Active',
+      );
+    });
+
+    // Add 5-6 normal student members joined in this organization
+    let memberSeq = 1;
+    for (let cursor = offset + 8; memberSeq <= 5 && cursor < offset + 25; cursor += 1) {
+      const m = pickStudent(cursor, cursor);
+      if (usedEmails.has(m.email.toLowerCase())) continue;
+      usedEmails.add(m.email.toLowerCase());
+      insertMember.run(
+        `orgm-${orgId}-stu-${memberSeq}`,
+        orgId,
+        m.name,
+        m.email,
+        m.phone,
+        'Member',
+        'Student Member',
+        m.studentId,
+        m.departmentCode,
+        m.year,
+        `Active student member participating in study jams, workshops, and collaborative builds.`,
+        m.joinedDate || '2026-09-01',
+        'Active',
+      );
+      memberSeq += 1;
+    }
+  };
+
+  addRosterForOrg('org-gdg', 0, {
+    presidentTitle: 'GDG Campus Organizer & President',
+    vpTitle: 'Vice President · Engineering & Curriculum',
+    coreTitles: [
+      'Core Member · GenAI & TensorFlow Lead',
+      'Core Member · Flutter & Android Lead',
+      'Core Member · Firebase & Web Lead',
+    ],
+    execTitles: [
+      'Executive · Event Operations',
+      'Executive · Community & Media',
+      'Executive · Design & Branding',
+    ],
+  });
+
+  addRosterForOrg('org-mlsc', 6, {
+    presidentTitle: 'MLSC Chapter President',
+    vpTitle: 'Vice President · Azure & DevOps',
+    coreTitles: [
+      'Core Member · TypeScript & Next.js Lead',
+      'Core Member · Applied AI Lead',
+    ],
+    execTitles: ['Executive · Workshop Logistics', 'Executive · Student Outreach'],
+  });
+
+  addRosterForOrg('org-aws', 12, {
+    presidentTitle: 'AWS Cloud Captain & President',
+    vpTitle: 'Vice President · Infrastructure & SRE',
+    coreTitles: ['Core Member · Serverless & CDK Lead', 'Core Member · Kubernetes & Containers'],
+    execTitles: ['Executive · Cloud Labs Coordinator', 'Executive · Certification Desk'],
+  });
+
+  addRosterForOrg('org-gfg', 18, {
+    presidentTitle: 'GFG Campus Mantri & President',
+    vpTitle: 'Vice President · Competitive Coding',
+    coreTitles: ['Core Member · Algorithms & DP Lead', 'Core Member · System Design Lead'],
+    execTitles: ['Executive · Contest Operations', 'Executive · Mock Interview Coordinator'],
+  });
+
+  addRosterForOrg('org-github', 24, {
+    presidentTitle: 'GitHub Campus Expert & President',
+    vpTitle: 'Vice President · Open Source Maintainer',
+    coreTitles: ['Core Member · GitHub Actions & CI/CD', 'Core Member · Docs & Security Lead'],
+    execTitles: ['Executive · Contributor Onboarding', 'Executive · Hacktoberfest Operations'],
+  });
+
+  addRosterForOrg('org-ieee', 3, {
+    presidentTitle: 'IEEE Student Branch Chair',
+    vpTitle: 'Vice Chair · Technical Programs',
+    coreTitles: ['Core Member · Embedded & IoT Systems', 'Core Member · Robotics & Signal Lab'],
+    execTitles: ['Executive · Symposium Operations', 'Executive · Member Relations'],
+  });
+
+  // Link existing seeded IEEE event evt-2 seamlessly
+  db.prepare(`UPDATE events SET organization_id = 'org-ieee' WHERE id = 'evt-2'`).run();
+
+  // Seed realistic club-hosted events linked directly to GDG, MLSC, AWS, GFG, and GitHub Campus Experts
+  const existingEvIds = new Set(
+    (db.prepare('SELECT id FROM events').all() as Array<{ id: string }>).map((r) => r.id),
+  );
+
+  const insertClubEvent = db.prepare(`
+    INSERT INTO events (
+      id, event_code, name, description, category, event_type, status,
+      department_code, eligible_departments_json, organization_id, association_name,
+      eligible_branches_json, eligibility_mode, eligibility_notes,
+      poster_url, poster_file_name, event_date, start_time, end_time, venue,
+      registration_open_date, registration_close_date, max_capacity, require_approval,
+      organizer_name, organizer_email, contact_info, instructions,
+      assigned_admin_ids_json, assigned_admin_names_json,
+      certificate_eligibility_rule, default_certificate_template_id,
+      custom_fields_json, reminder_config_json, published_at, cancelled_reason,
+      created_by_id, created_by_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const orgEvents = [
+    {
+      id: 'evt-org-gdg-1',
+      eventCode: 'BX-EVT-0101',
+      name: 'GDG BuildX DevFest & Gemini AI Solution Sprint',
+      description:
+        'Full-day developer festival featuring Android Compose, Firebase App Hosting, and practical multi-agent Gemini workflows.',
+      category: 'Hackathons',
+      eventType: 'Association-Level',
+      status: 'Published',
+      departmentCode: 'CSM',
+      eligibleDepartments: ['CSE', 'CSM', 'CSD', 'IT', 'ECE'],
+      organizationId: 'org-gdg',
+      associationName: 'Google Developer Groups',
+      eligibleBranches: ['CSE', 'CSM', 'CSD', 'IT', 'ECE'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Open to all club members and coding enthusiasts across branches.',
+      posterUrl: '/assets/project_thumbnail_ai.png',
+      posterFileName: 'project_thumbnail_ai.png',
+      eventDate: '2026-12-21',
+      startTime: '09:30',
+      endTime: '17:30',
+      venue: 'Innovation Hub Main Hall',
+      registrationOpenDate: '2026-12-01',
+      registrationCloseDate: '2026-12-20',
+      maxCapacity: 220,
+      requireApproval: false,
+      organizerName: 'Aditya',
+      organizerEmail: 'gdg@buildx.edu',
+      contactInfo: '+91 98450 21101 · gdg@buildx.edu',
+      instructions: 'Bring your laptop with Chrome DevTools and Android Studio or VS Code installed.',
+      assignedAdminIds: ['usr-adm-1'],
+      assignedAdminNames: ['Ananya'],
+    },
+    {
+      id: 'evt-org-gdg-2',
+      eventCode: 'BX-EVT-0102',
+      name: 'GDG Flutter & Firebase Cloud Study Jam',
+      description:
+        'Completed hands-on study jam building cross-platform mobile apps backed by Firestore security rules.',
+      category: 'Workshops',
+      eventType: 'Association-Level',
+      status: 'Completed',
+      departmentCode: 'IT',
+      eligibleDepartments: ['CSE', 'CSM', 'IT', 'CSD'],
+      organizationId: 'org-gdg',
+      associationName: 'Google Developer Groups',
+      eligibleBranches: ['CSE', 'CSM', 'IT'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Study jam certificates issued to verified attendees.',
+      posterUrl: '/assets/coding_laptop_with_code_badge.png',
+      posterFileName: 'coding_laptop_with_code_badge.png',
+      eventDate: '2026-11-18',
+      startTime: '14:00',
+      endTime: '17:00',
+      venue: 'Innovation Hub, Studio 204',
+      registrationOpenDate: '2026-11-05',
+      registrationCloseDate: '2026-11-17',
+      maxCapacity: 90,
+      requireApproval: false,
+      organizerName: 'Karthikeya',
+      organizerEmail: 'gdg@buildx.edu',
+      contactInfo: '+91 98450 21101',
+      instructions: 'Flutter SDK setup checklist covered during session.',
+      assignedAdminIds: ['usr-adm-1'],
+      assignedAdminNames: ['Ananya'],
+    },
+    {
+      id: 'evt-org-mlsc-1',
+      eventCode: 'BX-EVT-0103',
+      name: 'Azure Cloud Native & TypeScript Copilot Lab',
+      description:
+        'Interactive architecture lab covering Azure Container Apps, Next.js App Router APIs, and automated observability.',
+      category: 'Workshops',
+      eventType: 'Association-Level',
+      status: 'Published',
+      departmentCode: 'CSE',
+      eligibleDepartments: ['CSE', 'CSM', 'CSD', 'IT'],
+      organizationId: 'org-mlsc',
+      associationName: 'Microsoft Learn Student Club',
+      eligibleBranches: ['CSE', 'CSM', 'CSD', 'IT'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Azure Student Pass activation included for registered participants.',
+      posterUrl: '/assets/coding_laptop_with_code_badge.png',
+      posterFileName: 'coding_laptop_with_code_badge.png',
+      eventDate: '2026-12-23',
+      startTime: '10:00',
+      endTime: '16:00',
+      venue: 'Turing Block, Lab 302',
+      registrationOpenDate: '2026-12-03',
+      registrationCloseDate: '2026-12-22',
+      maxCapacity: 110,
+      requireApproval: false,
+      organizerName: 'Surya',
+      organizerEmail: 'mlsc@buildx.edu',
+      contactInfo: '+91 98450 21102 · mlsc@buildx.edu',
+      instructions: 'Verify GitHub Student Developer Pack before the lab.',
+      assignedAdminIds: ['usr-adm-1'],
+      assignedAdminNames: ['Ananya'],
+    },
+    {
+      id: 'evt-org-aws-1',
+      eventCode: 'BX-EVT-0104',
+      name: 'AWS Serverless & Infrastructure-as-Code Jam',
+      description:
+        'Deploy event-driven AWS Lambda, DynamoDB, and CloudFront stacks live using AWS CDK.',
+      category: 'Technical Events',
+      eventType: 'Association-Level',
+      status: 'Published',
+      departmentCode: 'CSD',
+      eligibleDepartments: ['CSE', 'CSM', 'CSD', 'IT', 'ECE'],
+      organizationId: 'org-aws',
+      associationName: 'AWS Cloud Club',
+      eligibleBranches: ['CSE', 'CSM', 'CSD', 'IT'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Sandbox AWS accounts provided to registered teams.',
+      posterUrl: '/assets/project_thumbnail_drone.png',
+      posterFileName: 'project_thumbnail_drone.png',
+      eventDate: '2026-12-27',
+      startTime: '09:30',
+      endTime: '15:30',
+      venue: 'Innovation Hub, Cloud Pod 305',
+      registrationOpenDate: '2026-12-04',
+      registrationCloseDate: '2026-12-25',
+      maxCapacity: 100,
+      requireApproval: false,
+      organizerName: 'Surya',
+      organizerEmail: 'awsclub@buildx.edu',
+      contactInfo: '+91 98450 21103 · awsclub@buildx.edu',
+      instructions: 'AWS CLI v2 & Node.js 20 recommended.',
+      assignedAdminIds: ['usr-adm-4'],
+      assignedAdminNames: ['Kavya'],
+    },
+    {
+      id: 'evt-org-gfg-1',
+      eventCode: 'BX-EVT-0105',
+      name: 'GeeksforGeeks Campus DSA & Placement League',
+      description:
+        'Two-round algorithmic problem solving championship covering dynamic programming, graphs, and sliding windows.',
+      category: 'Competitions',
+      eventType: 'Association-Level',
+      status: 'Published',
+      departmentCode: 'CSE',
+      eligibleDepartments: ['CSE', 'CSM', 'CSD', 'IT', 'ECE', 'EEE'],
+      organizationId: 'org-gfg',
+      associationName: 'GeeksforGeeks Campus Club',
+      eligibleBranches: ['CSE', 'CSM', 'CSD', 'IT', 'ECE'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Top 10 performers qualify for mock FAANG panel rounds.',
+      posterUrl: '/assets/students_group_hero.png',
+      posterFileName: 'students_group_hero.png',
+      eventDate: '2026-12-29',
+      startTime: '13:30',
+      endTime: '17:00',
+      venue: 'Turing Block Auditorium',
+      registrationOpenDate: '2026-12-05',
+      registrationCloseDate: '2026-12-28',
+      maxCapacity: 250,
+      requireApproval: false,
+      organizerName: 'Ananya',
+      organizerEmail: 'gfg@buildx.edu',
+      contactInfo: '+91 98450 21104 · gfg@buildx.edu',
+      instructions: 'Bring student ID card and preferred C++/Java/Python IDE.',
+      assignedAdminIds: ['usr-adm-1'],
+      assignedAdminNames: ['Ananya'],
+    },
+    {
+      id: 'evt-org-github-1',
+      eventCode: 'BX-EVT-0106',
+      name: 'GitHub Campus Open-Source & CI/CD Security Summit',
+      description:
+        'Hands-on OSS maintainer clinic covering GitHub Actions workflows, Dependabot policy, and signed commits.',
+      category: 'Seminars',
+      eventType: 'Association-Level',
+      status: 'Published',
+      departmentCode: 'CSC',
+      eligibleDepartments: ['CSC', 'CSE', 'CSM', 'IT', 'CSD'],
+      organizationId: 'org-github',
+      associationName: 'GitHub Campus Experts Club',
+      eligibleBranches: ['CSC', 'CSE', 'CSM', 'IT'],
+      eligibilityMode: 'branches_associations',
+      eligibilityNotes: 'Open to first-time contributors and project maintainers.',
+      posterUrl: '/assets/project_thumbnail_cybersecurity.png',
+      posterFileName: 'project_thumbnail_cybersecurity.png',
+      eventDate: '2026-12-30',
+      startTime: '10:00',
+      endTime: '15:00',
+      venue: 'Turing Block, OSS Studio 401',
+      registrationOpenDate: '2026-12-06',
+      registrationCloseDate: '2026-12-29',
+      maxCapacity: 120,
+      requireApproval: false,
+      organizerName: 'Kavya',
+      organizerEmail: 'githubexperts@buildx.edu',
+      contactInfo: '+91 98450 21105 · githubexperts@buildx.edu',
+      instructions: 'Bring an active GitHub account with SSH key configured.',
+      assignedAdminIds: ['usr-adm-4'],
+      assignedAdminNames: ['Kavya'],
+    },
+  ];
+
+  for (const ev of orgEvents) {
+    if (existingEvIds.has(ev.id)) continue;
+    insertClubEvent.run(
+      ev.id,
+      ev.eventCode,
+      ev.name,
+      ev.description,
+      ev.category,
+      ev.eventType,
+      ev.status,
+      ev.departmentCode,
+      JSON.stringify(ev.eligibleDepartments),
+      ev.organizationId,
+      ev.associationName,
+      JSON.stringify(ev.eligibleBranches),
+      ev.eligibilityMode,
+      ev.eligibilityNotes,
+      ev.posterUrl,
+      ev.posterFileName,
+      ev.eventDate,
+      ev.startTime,
+      ev.endTime,
+      ev.venue,
+      ev.registrationOpenDate,
+      ev.registrationCloseDate,
+      ev.maxCapacity,
+      ev.requireApproval ? 1 : 0,
+      ev.organizerName,
+      ev.organizerEmail,
+      ev.contactInfo,
+      ev.instructions,
+      JSON.stringify(ev.assignedAdminIds),
+      JSON.stringify(ev.assignedAdminNames),
+      'present_only',
+      'tpl-cert-classic-blue',
+      JSON.stringify([]),
+      JSON.stringify({ hours24: true, hours2: true, onRegistrationOpen: true }),
+      stamp,
+      null,
+      'usr-super-1',
+      'Surya',
+      stamp,
+      stamp,
+    );
+  }
+
+  const evtSeqRow = db
+    .prepare('SELECT last_seq FROM event_counters WHERE prefix = ?')
+    .get('BX-EVT') as { last_seq: number } | undefined;
+  const nextSeq = Math.max(106, evtSeqRow?.last_seq ?? 100);
+  db.prepare('INSERT OR REPLACE INTO event_counters (prefix, last_seq) VALUES (?, ?)').run(
+    'BX-EVT',
+    nextSeq,
+  );
+}
+
 

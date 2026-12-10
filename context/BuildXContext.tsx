@@ -41,6 +41,7 @@ export type PagePaletteKey =
   | 'logs'
   | 'email'
   | 'tickets'
+  | 'organizations'
   | 'events'
   | 'settings';
 
@@ -53,6 +54,9 @@ export function getPageKeyFromRoute(route: string): PagePaletteKey {
   if (route === '/logs') return 'logs';
   if (route === '/email') return 'email';
   if (route === '/tickets' || route.startsWith('/tickets/')) return 'tickets';
+  if (route === '/organizations' || route.startsWith('/organizations/')) {
+    return 'organizations';
+  }
   if (route === '/events' || route.startsWith('/events/')) return 'events';
   if (route === '/settings') return 'settings';
   return 'dashboard';
@@ -273,13 +277,19 @@ export function BuildXProvider({
       '/logs': `Audit Logs · ${state.settings.general.platformName} Admin`,
       '/email': `Email Management · ${state.settings.general.platformName} Admin`,
       '/tickets': `Ticket Management · ${state.settings.general.platformName} Admin`,
+      '/organizations': `Organizations · ${state.settings.general.platformName} Admin`,
+      '/events': `Event Management · ${state.settings.general.platformName} Admin`,
       '/settings': `Platform Settings · ${state.settings.general.platformName} Admin`,
     };
     document.title = route.startsWith('/projects/')
       ? `Project Review · ${state.settings.general.platformName} Admin`
       : route.startsWith('/tickets/')
         ? `Ticket Detail · ${state.settings.general.platformName} Admin`
-        : routeTitles[route] ?? `${state.settings.general.platformName} Admin Console`;
+        : route.startsWith('/organizations/')
+          ? `Organization · ${state.settings.general.platformName} Admin`
+          : route.startsWith('/events/')
+            ? `Event Management · ${state.settings.general.platformName} Admin`
+            : routeTitles[route] ?? `${state.settings.general.platformName} Admin Console`;
   }, [route, state.settings.general.platformName]);
 
   useEffect(() => {

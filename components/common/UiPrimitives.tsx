@@ -249,6 +249,42 @@ const STATUS_STYLE_MAP: Record<string, { badge: string; dot: string }> = {
     badge: 'border-blue-200/80 bg-blue-50 text-[#1d4ed8]',
     dot: 'bg-[#1a73e8]',
   },
+  Recruiting: {
+    badge: 'border-blue-200/80 bg-blue-50 text-[#1d4ed8]',
+    dot: 'bg-[#1a73e8]',
+  },
+  President: {
+    badge: 'border-blue-200/80 bg-[#e6f0ff] text-[#1d4ed8]',
+    dot: 'bg-[#1a73e8]',
+  },
+  'Vice President': {
+    badge: 'border-indigo-200/80 bg-indigo-50 text-indigo-700',
+    dot: 'bg-indigo-500',
+  },
+  'Core Member': {
+    badge: 'border-sky-200/80 bg-sky-50 text-sky-700',
+    dot: 'bg-sky-500',
+  },
+  Executive: {
+    badge: 'border-emerald-200/80 bg-emerald-50 text-emerald-700',
+    dot: 'bg-emerald-500',
+  },
+  Member: {
+    badge: 'border-slate-200 bg-slate-100 text-slate-700',
+    dot: 'bg-slate-400',
+  },
+  'Organization Created': {
+    badge: 'border-blue-200/80 bg-blue-50 text-[#1d4ed8]',
+    dot: 'bg-[#1a73e8]',
+  },
+  'Organization Updated': {
+    badge: 'border-sky-200/80 bg-sky-50 text-sky-700',
+    dot: 'bg-sky-500',
+  },
+  'Organization Roster Updated': {
+    badge: 'border-indigo-200/80 bg-indigo-50 text-indigo-700',
+    dot: 'bg-indigo-500',
+  },
   Delivered: {
     badge: 'border-emerald-200/80 bg-emerald-50 text-emerald-700',
     dot: 'bg-emerald-500',

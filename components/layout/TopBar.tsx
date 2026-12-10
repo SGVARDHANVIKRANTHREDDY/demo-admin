@@ -142,6 +142,14 @@ export function TopBar() {
         { label: id },
       ];
     }
+    if (route === '/organizations') return [base, { label: 'Organizations' }];
+    if (route.startsWith('/organizations/')) {
+      return [
+        base,
+        { label: 'Organizations', path: '/organizations' },
+        { label: 'Organization Details' },
+      ];
+    }
     if (route === '/events') return [base, { label: 'Event Management' }];
     if (route === '/events/new') {
       return [base, { label: 'Event Management', path: '/events' }, { label: 'Create Event' }];
