@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireStaffAuth } from '@/lib/api-guard';
+import { requireAuth } from '@/lib/api-guard';
 import { bulkMutateStudents, getPublicBuildXState } from '@/lib/server-store';
 import type { AccountStatus } from '@/types/buildx';
 
 export async function POST(req: NextRequest) {
-  const auth = requireStaffAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
   if (auth.errorResponse) return auth.errorResponse;
 
   try {

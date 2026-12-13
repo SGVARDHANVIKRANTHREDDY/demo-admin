@@ -220,6 +220,25 @@ export interface ValidationResult {
   errors: Record<string, string>;
 }
 
+export function countPhoneDigits(value: string): number {
+  return value.replace(/\D/g, '').length;
+}
+
+export function validatePhoneNumber(
+  phone: string | undefined,
+  options?: { required?: boolean },
+): string | null {
+  const clean = (phone ?? '').trim();
+  if (!clean) {
+    return options?.required ? 'Phone number is required.' : null;
+  }
+  const digits = countPhoneDigits(clean);
+  if (/[a-zA-Z]/.test(clean) || digits < 7 || digits > 15) {
+    return 'Enter a valid phone number (7–15 digits).';
+  }
+  return null;
+}
+
 export function validateStudentInput(input: {
   name: string;
   email: string;
@@ -240,12 +259,9 @@ export function validateStudentInput(input: {
   if (!input.departmentCode.trim()) {
     errors.departmentCode = 'Select a department.';
   }
-  const cleanPhone = (input.phone ?? '').trim();
-  const phoneDigits = cleanPhone.replace(/\D/g, '');
-  if (!cleanPhone) {
-    errors.phone = 'Phone number is required.';
-  } else if (/[a-zA-Z]/.test(cleanPhone) || phoneDigits.length < 7 || phoneDigits.length > 15) {
-    errors.phone = 'Enter a valid phone number (7–15 digits).';
+  const phoneError = validatePhoneNumber(input.phone, { required: true });
+  if (phoneError) {
+    errors.phone = phoneError;
   }
   return { valid: Object.keys(errors).length === 0, errors };
 }

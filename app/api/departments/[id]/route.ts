@@ -7,7 +7,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = guardMutation(req);
+  const denied = await guardMutation(req);
   if (denied) return denied;
   const { id } = await context.params;
 

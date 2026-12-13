@@ -10,13 +10,13 @@ import type { CertificateTemplateElement } from '@/types/buildx';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
   return NextResponse.json({ templates: listCertificateTemplates() });
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   if (!canManageCertificateTemplates(auth.user)) {

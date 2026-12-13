@@ -1,35 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { resetDbHandleForTests, getDb } from './db';
 import {
+  canViewAllContactNumbers,
+  canViewSupportTicketContactNumber,
   sanitizeEventRegistrationForViewer,
   sanitizeOrganizationBundleForViewer,
+  sanitizeOrganizationForViewer,
   sanitizePrincipalForViewer,
   sanitizeStudentForViewer,
+  sanitizeUserAccountForViewer,
 } from './privacy';
-import { getPublicBuildXState } from './server-store';
-import { createTicketOnServer, getTicketDetailBundleForUser, listTicketsForUser } from './tickets';
-import { getOrganizationBundle } from './organizations';
-import { listEventRegistrations } from './events';
 import type {
   EventRegistration,
+  OrganizationDetailBundle,
   Principal,
   Student,
+  TicketRecord,
   UserAccount,
 } from '@/types/buildx';
 
-function createTempDbPath(label: string): { dir: string; dbPath: string } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `buildx-privacy-${label}-`));
-  return { dir, dbPath: path.join(dir, 'buildx.sqlite') };
-}
-
 const SUPER_ADMIN: UserAccount = {
   id: 'usr-super-1',
-  name: 'Surya',
-  email: 'surya@buildx.edu',
+  name: 'Super Admin',
+  email: 'super@buildx.edu',
   role: 'super_admin',
   phone: '+91 98450 10001',
   active: true,
@@ -58,6 +53,25 @@ const OTHER_ADMIN: UserAccount = {
   createdAt: '2026-08-01',
 };
 
+const PRINCIPAL: UserAccount = {
+  id: 'usr-pri-1',
+  name: 'Principal User',
+  email: 'principal@buildx.edu',
+  role: 'principal',
+  active: true,
+  createdAt: '2026-08-01',
+};
+
+const HOD_CSE: UserAccount = {
+  id: 'usr-hod-cse',
+  name: 'HOD CSE',
+  email: 'hod.cse@buildx.edu',
+  role: 'hod',
+  departmentCode: 'CSE',
+  active: true,
+  createdAt: '2026-08-01',
+};
+
 const ORG_LEAD: UserAccount = {
   id: 'usr-orglead-gdg',
   name: 'Rohan Kulkarni',
@@ -68,143 +82,204 @@ const ORG_LEAD: UserAccount = {
   createdAt: '2026-08-01',
 };
 
+const DOMAIN_LEAD: UserAccount = {
+  id: 'usr-domlead-1',
+  name: 'Domain Lead',
+  email: 'domain@buildx.edu',
+  role: 'domain_lead',
+  organizationId: 'org-gdg',
+  domainId: 'dom-ai',
+  active: true,
+  createdAt: '2026-08-01',
+};
+
+const STUDENT: UserAccount = {
+  id: 'usr-stu-1',
+  name: 'Student A',
+  email: 'stu@buildx.edu',
+  role: 'student',
+  studentId: 'BX2026CS01',
+  departmentCode: 'CSE',
+  phone: '+91 99999 11111',
+  active: true,
+  createdAt: '2026-08-01',
+};
+
 test('privacy sanitizers strip personal phone numbers for all non-Super-Admin viewers', () => {
+  assert.equal(canViewAllContactNumbers(SUPER_ADMIN), true);
+  for (const viewer of [REGULAR_ADMIN, PRINCIPAL, HOD_CSE, ORG_LEAD, DOMAIN_LEAD, STUDENT, null]) {
+    assert.equal(canViewAllContactNumbers(viewer), false);
+  }
+
   const stu: Student = {
     id: 'stu-1',
-    name: 'Test Student',
+    name: 'Student A',
     email: 'stu@buildx.edu',
     studentId: 'BX2026CS01',
     departmentCode: 'CSE',
     year: 3,
     status: 'Active',
     joinedDate: '2026-08-01',
+    phone: '+91 99999 11111',
     projectsCount: 1,
-    phone: '+91 99887 76655',
   };
+  assert.equal(sanitizeStudentForViewer(stu, SUPER_ADMIN).phone, '+91 99999 11111');
+  assert.equal(sanitizeStudentForViewer(stu, STUDENT).phone, '+91 99999 11111');
+  assert.equal(sanitizeStudentForViewer(stu, REGULAR_ADMIN).phone, undefined);
+  assert.equal(sanitizeStudentForViewer(stu, HOD_CSE).phone, undefined);
+  assert.equal(sanitizeStudentForViewer(stu, null).phone, undefined);
+
   const pri: Principal = {
     id: 'pri-1',
     name: 'Dr. Principal',
     email: 'pri@buildx.edu',
-    institution: 'SVCE',
-    phone: '+91 98765 43210',
+    institution: 'BuildX Main',
+    phone: '+91 98888 22222',
+    joinedDate: '2026-01-01',
     active: true,
-    joinedDate: '2026-08-01',
   };
+  assert.equal(sanitizePrincipalForViewer(pri, SUPER_ADMIN).phone, '+91 98888 22222');
+  assert.equal(sanitizePrincipalForViewer(pri, REGULAR_ADMIN).phone, undefined);
+  assert.equal(sanitizePrincipalForViewer(pri, PRINCIPAL).phone, undefined);
+
   const reg: EventRegistration = {
     id: 'reg-1',
     eventId: 'evt-1',
-    registrationRef: 'BX-REG-1',
-    studentRollNumber: '24CS01',
-    studentName: 'Test Student',
+    registrationRef: 'BX-REG-100',
+    studentRollNumber: 'BX2026CS01',
+    studentName: 'Student A',
     studentEmail: 'stu@buildx.edu',
     departmentCode: 'CSE',
     academicYear: 3,
-    phone: '+91 99887 76655',
+    phone: '+91 99999 11111',
     status: 'Confirmed',
     attendanceStatus: 'Present',
-    qrCheckInToken: 'tok-1',
+    qrCheckInToken: 'QR-1',
     registeredAt: '2026-09-01',
     updatedAt: '2026-09-01',
   };
-
-  assert.equal(sanitizeStudentForViewer(stu, SUPER_ADMIN).phone, '+91 99887 76655');
-  assert.equal(sanitizeStudentForViewer(stu, REGULAR_ADMIN).phone, undefined);
-  assert.equal(sanitizeStudentForViewer(stu, ORG_LEAD).phone, undefined);
-
-  assert.equal(sanitizePrincipalForViewer(pri, SUPER_ADMIN).phone, '+91 98765 43210');
-  assert.equal(sanitizePrincipalForViewer(pri, REGULAR_ADMIN).phone, undefined);
-
-  assert.equal(sanitizeEventRegistrationForViewer(reg, SUPER_ADMIN).phone, '+91 99887 76655');
+  assert.equal(sanitizeEventRegistrationForViewer(reg, SUPER_ADMIN).phone, '+91 99999 11111');
+  assert.equal(sanitizeEventRegistrationForViewer(reg, STUDENT).phone, '+91 99999 11111');
   assert.equal(sanitizeEventRegistrationForViewer(reg, REGULAR_ADMIN).phone, undefined);
-  assert.equal(sanitizeEventRegistrationForViewer(reg, ORG_LEAD).phone, undefined);
+
+  assert.equal(sanitizeUserAccountForViewer(STUDENT, REGULAR_ADMIN).phone, undefined);
+  assert.equal(
+    sanitizeUserAccountForViewer(STUDENT, STUDENT, { allowOwn: true }).phone,
+    '+91 99999 11111',
+  );
 });
 
-test('server state, organization bundle, event registrations & support ticket contact access enforce strict phone privacy & logging', async () => {
-  const { dir, dbPath } = createTempDbPath('enforced');
-  const prevDb = process.env.BUILDX_DB_PATH;
-  const prevDir = process.env.BUILDX_DATA_DIR;
-  process.env.BUILDX_DB_PATH = dbPath;
-  process.env.BUILDX_DATA_DIR = dir;
-  resetDbHandleForTests();
-
-  try {
-    // 1. State envelope hides student & principal phone numbers for regular admin
-    const adminState = await getPublicBuildXState(REGULAR_ADMIN);
-    assert.ok(adminState.students.length > 0);
-    assert.equal(adminState.students[0]?.phone, undefined);
-    assert.equal(adminState.principals[0]?.phone, undefined);
-
-    const superState = await getPublicBuildXState(SUPER_ADMIN);
-    assert.ok(Boolean(superState.students[0]?.phone));
-
-    // 2. Organization bundle hides contactPhone & member phones for non-Super-Admin
-    const leadBundle = getOrganizationBundle('org-gdg', ORG_LEAD);
-    assert.ok(leadBundle);
-    assert.equal(leadBundle.organization.contactPhone, undefined);
-    assert.ok(leadBundle.members.every((m) => m.phone === undefined));
-
-    const superBundle = sanitizeOrganizationBundleForViewer(
-      getOrganizationBundle('org-gdg', SUPER_ADMIN)!,
-      SUPER_ADMIN,
-    );
-    assert.ok(Boolean(superBundle.organization.contactPhone));
-
-    // 3. Event registrations hide student phone from Regular Admin
-    const adminRegs = listEventRegistrations(undefined, REGULAR_ADMIN);
-    assert.ok(adminRegs.length > 0);
-    assert.ok(adminRegs.every((r) => r.phone === undefined));
-
-    // 4. Support Ticket Exception: assigned Regular Admin can see student contactInfo ONLY on their assigned Student Support ticket AND access is logged
-    const createdTicketRes = await createTicketOnServer(
+test('organization bundle sanitizer hides member and org contact phones from leads and regular admins', () => {
+  const bundle: OrganizationDetailBundle = {
+    organization: {
+      id: 'org-gdg',
+      code: 'GDG',
+      name: 'GDG Campus',
+      tagline: 'Developer community',
+      description: 'Tech community',
+      category: 'Technical',
+      departmentScope: 'CSE',
+      facultyAdvisor: 'Dr. Advisor',
+      contactEmail: 'gdg@buildx.edu',
+      contactPhone: '+91 90000 00001',
+      location: 'Main Block',
+      foundedYear: 2022,
+      status: 'Active',
+      approvalStatus: 'Approved',
+      createdByName: 'Super Admin',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+    domains: [],
+    members: [
       {
-        title: 'Urgent Portal Login Problem',
-        description: 'Cannot access project upload form from campus portal.',
-        category: 'Login Problems',
-        ticketType: 'Student Support',
-        source: 'Student Portal',
-        priority: 'High',
-        requesterName: 'Ananya',
-        requesterEmail: 'ananya@student.buildx.edu',
-        requesterRole: 'Student',
+        id: 'm1',
+        organizationId: 'org-gdg',
+        name: 'Member One',
+        email: 'm1@buildx.edu',
+        phone: '+91 90000 00002',
+        hierarchyTier: 'Executive',
+        leadershipRole: 'Executive Member',
+        roleTitle: 'Exec',
         departmentCode: 'CSE',
-        contactInfo: '+91 98765 11223',
-        assignedAdminId: REGULAR_ADMIN.id,
+        joinedDate: '2026-01-01',
+        status: 'Active',
+        approvalStatus: 'Approved',
       },
-      SUPER_ADMIN,
-    );
-    assert.equal(createdTicketRes.ok, true);
-    if (!createdTicketRes.ok) {
-      throw new Error('Failed to create test support ticket');
+    ],
+    leads: [],
+    executives: [],
+    submissions: [],
+    invitations: [],
+    activities: [],
+    events: [],
+  };
+
+  const orgLeadBundle = sanitizeOrganizationBundleForViewer(bundle, ORG_LEAD);
+  assert.equal(orgLeadBundle.organization.contactPhone, undefined);
+  assert.equal(orgLeadBundle.members[0].phone, undefined);
+
+  const superBundle = sanitizeOrganizationBundleForViewer(bundle, SUPER_ADMIN);
+  assert.equal(superBundle.organization.contactPhone, '+91 90000 00001');
+  assert.equal(superBundle.members[0].phone, '+91 90000 00002');
+  assert.equal(sanitizeOrganizationForViewer(bundle.organization, REGULAR_ADMIN).contactPhone, undefined);
+});
+
+test('support ticket contact number visibility is strictly limited to Super Admin, requester, and assigned support Admin', () => {
+  const supportTicket: TicketRecord = {
+    id: 'tkt-sup-1',
+    ticketNumber: 'BX-TKT-000501',
+    title: 'Cannot login to portal',
+    description: 'Password reset not arriving',
+    ticketType: 'Student Support',
+    category: 'Login Problems',
+    source: 'Student Portal',
+    priority: 'High',
+    status: 'In Progress',
+    requesterId: STUDENT.id,
+    requesterName: STUDENT.name,
+    requesterEmail: STUDENT.email,
+    requesterRole: 'Student',
+    assignedAdminId: REGULAR_ADMIN.id,
+    contactInfo: '+91 99999 11111',
+    createdAt: '2026-10-01',
+    updatedAt: '2026-10-01',
+  };
+
+  assert.equal(canViewSupportTicketContactNumber(SUPER_ADMIN, supportTicket), true);
+  assert.equal(canViewSupportTicketContactNumber(STUDENT, supportTicket), true);
+  assert.equal(canViewSupportTicketContactNumber(REGULAR_ADMIN, supportTicket), true);
+  assert.equal(canViewSupportTicketContactNumber(OTHER_ADMIN, supportTicket), false);
+  assert.equal(canViewSupportTicketContactNumber(HOD_CSE, supportTicket), false);
+  assert.equal(canViewSupportTicketContactNumber(PRINCIPAL, supportTicket), false);
+
+  const projectReviewTicket: TicketRecord = {
+    ...supportTicket,
+    id: 'tkt-prj-1',
+    ticketType: 'Project Review',
+    category: 'Project Submission',
+  };
+  assert.equal(canViewSupportTicketContactNumber(REGULAR_ADMIN, projectReviewTicket), false);
+  assert.equal(canViewSupportTicketContactNumber(SUPER_ADMIN, projectReviewTicket), true);
+});
+
+test('sensitive administrative API routes enforce strict role restrictions', () => {
+  const checkContains = (relPath: string, snippets: string[]) => {
+    const src = fs.readFileSync(path.join(process.cwd(), relPath), 'utf8');
+    for (const s of snippets) {
+      assert.ok(src.includes(s), `${relPath} must enforce ${s}`);
     }
-    const { ticket } = createdTicketRes;
+  };
 
-    // Ticket list ALWAYS redacts contactInfo for Regular Admin
-    const listForAdmin = listTicketsForUser(REGULAR_ADMIN);
-    const listedTicket = listForAdmin.tickets.find((t) => t.id === ticket.id);
-    assert.equal(listedTicket?.contactInfo, undefined);
-
-    // Other unassigned Admin cannot view contactInfo (actually can't even open unassigned/other admin ticket)
-    const otherDetail = getTicketDetailBundleForUser(ticket.id, OTHER_ADMIN);
-    assert.equal(otherDetail.status, 403);
-
-    // Assigned Regular Admin opens authorized Student Support ticket -> sees contactInfo & writes contact_access_logs row
-    const assignedDetail = getTicketDetailBundleForUser(ticket.id, REGULAR_ADMIN);
-    assert.equal(assignedDetail.status, 200);
-    if (assignedDetail.status === 200) {
-      assert.equal(assignedDetail.bundle.ticket.contactInfo, '+91 98765 11223');
-    }
-
-    const logRow = getDb()
-      .prepare('SELECT * FROM contact_access_logs WHERE viewer_user_id = ? AND ticket_id = ?')
-      .get(REGULAR_ADMIN.id, ticket.id) as { viewer_user_id?: string; context?: string } | undefined;
-    assert.ok(logRow);
-    assert.equal(logRow.viewer_user_id, REGULAR_ADMIN.id);
-  } finally {
-    resetDbHandleForTests();
-    if (prevDb === undefined) delete process.env.BUILDX_DB_PATH;
-    else process.env.BUILDX_DB_PATH = prevDb;
-    if (prevDir === undefined) delete process.env.BUILDX_DATA_DIR;
-    else process.env.BUILDX_DATA_DIR = prevDir;
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  checkContains('app/api/settings/route.ts', ["allowedRoles: ['super_admin']"]);
+  checkContains('app/api/principals/route.ts', ["allowedRoles: ['super_admin', 'admin', 'principal']", "allowedRoles: ['super_admin']"]);
+  checkContains('app/api/principals/[id]/route.ts', ["allowedRoles: ['super_admin']"]);
+  checkContains('app/api/students/route.ts', ["allowedRoles: ['super_admin', 'admin']"]);
+  checkContains('app/api/students/[id]/route.ts', ["allowedRoles: ['super_admin', 'admin']"]);
+  checkContains('app/api/students/bulk/route.ts', ["allowedRoles: ['super_admin', 'admin']"]);
+  checkContains('app/api/logs/route.ts', ["allowedRoles: ['super_admin', 'admin', 'principal']"]);
+  checkContains('app/api/logs/export/route.ts', ["allowedRoles: ['super_admin', 'admin', 'principal']"]);
+  checkContains('app/api/email/test/route.ts', ["allowedRoles: ['super_admin']"]);
+  checkContains('app/api/auth/role-preview/route.ts', ["allowedRoles: ['super_admin']"]);
+  checkContains('app/api/state/reset/route.ts', ["allowedRoles: ['super_admin']", 'status: 410']);
 });

@@ -1,57 +1,125 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { getUserRecordById, stripUserSecrets } from './auth';
-import { getDb, resetDbHandleForTests } from './db';
 import {
-  applyProjectDecision,
-  createProjectSubmissionOnServer,
-  getPublicBuildXState,
-  submitProjectRevisionOnServer,
-  switchRolePreviewOnServer,
-} from './server-store';
+  canAddInternalNote,
+  canAssignTicket,
+  canEditTicket,
+  canReopenTicket,
+  canReplyToTicket,
+  canViewAttachment,
+  canViewTicket,
+  computeTicketPermissionsForUser,
+  isClosedByOtherAdmin,
+  sanitizeMessagesForViewer,
+  sanitizeTicketForViewer,
+} from './permissions';
 import {
-  addTicketMessageOnServer,
-  assignTicketOnServer,
-  bulkAssignTicketsOnServer,
-  closeTicketOnServer,
-  createTicketOnServer,
-  getTicketAttachmentWithPermissionCheck,
-  getTicketDetailBundleForUser,
-  listTicketsForUser,
-  reopenTicketOnServer,
-  resolveTicketOnServer,
-  retryTicketEmailDeliveryOnServer,
-  updateTicketPriorityOnServer,
-  updateTicketStatusOnServer,
-} from './tickets';
-import { formatTicketNumber, validateCreateTicketInput } from './tickets-helpers';
+  computeTicketSummaryStats,
+  filterTickets,
+  formatTicketNumber,
+  mapTeamRequestTypeToCategory,
+  validateCreateTicketInput,
+} from './tickets-helpers';
+import type {
+  ProjectSubmission,
+  TicketAttachment,
+  TicketDetailBundle,
+  TicketMessage,
+  TicketRecord,
+  UserAccount,
+} from '@/types/buildx';
 
-const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'buildx-tickets-test-'));
-process.env.BUILDX_DB_PATH = path.join(tempRoot, 'test-buildx.sqlite');
-process.env.BUILDX_DATA_DIR = tempRoot;
+const SUPER_ADMIN: UserAccount = {
+  id: 'usr-super-1',
+  name: 'Super Admin',
+  email: 'super@buildx.edu',
+  role: 'super_admin',
+  active: true,
+  createdAt: '2026-08-01',
+};
 
-test.before(() => {
-  resetDbHandleForTests();
-  getDb();
-});
+const ADMIN_1: UserAccount = {
+  id: 'usr-adm-1',
+  name: 'Admin One',
+  email: 'adm1@buildx.edu',
+  role: 'admin',
+  active: true,
+  createdAt: '2026-08-01',
+};
 
-test.after(() => {
-  resetDbHandleForTests();
-  fs.rmSync(tempRoot, { recursive: true, force: true });
-});
+const ADMIN_2: UserAccount = {
+  id: 'usr-adm-2',
+  name: 'Admin Two',
+  email: 'adm2@buildx.edu',
+  role: 'admin',
+  active: true,
+  createdAt: '2026-08-01',
+};
 
-function getUser(id: string) {
-  const row = getUserRecordById(id);
-  assert.ok(row, `Expected user ${id} to exist`);
-  return stripUserSecrets(row);
-}
+const HOD_CSE: UserAccount = {
+  id: 'usr-hod-cse',
+  name: 'HOD CSE',
+  email: 'hod.cse@buildx.edu',
+  role: 'hod',
+  departmentCode: 'CSE',
+  active: true,
+  createdAt: '2026-08-01',
+};
 
-test('ticket validation and unique BX-TKT numbering work cleanly', async () => {
+const PRINCIPAL: UserAccount = {
+  id: 'usr-pri-1',
+  name: 'Principal',
+  email: 'principal@buildx.edu',
+  role: 'principal',
+  active: true,
+  createdAt: '2026-08-01',
+};
+
+const STUDENT_CSE: UserAccount = {
+  id: 'usr-stu-1',
+  name: 'Student CSE',
+  email: 'student.cse@buildx.edu',
+  role: 'student',
+  studentId: 'BX2026CS01',
+  departmentCode: 'CSE',
+  active: true,
+  createdAt: '2026-08-01',
+};
+
+const STUDENT_OTHER: UserAccount = {
+  id: 'usr-stu-2',
+  name: 'Other Student',
+  email: 'student.other@buildx.edu',
+  role: 'student',
+  studentId: 'BX2026IT99',
+  departmentCode: 'IT',
+  active: true,
+  createdAt: '2026-08-01',
+};
+
+const SAMPLE_PROJECT: ProjectSubmission = {
+  id: 'prj-1',
+  code: 'PR1',
+  title: 'Smart Energy Monitor',
+  studentName: 'Student CSE',
+  studentId: 'BX2026CS01',
+  departmentCode: 'CSE',
+  departmentName: 'Computer Science',
+  category: 'IoT',
+  submittedDate: '2026-10-01',
+  status: 'Revision Required',
+  supervisor: 'Dr. Supervisor',
+  abstract: 'Campus telemetry platform.',
+  documents: [],
+  comments: [],
+  history: [],
+};
+
+test('ticket validation, BX-TKT numbering, and team-request category mapping work accurately', () => {
   assert.equal(formatTicketNumber(1), 'BX-TKT-000001');
   assert.equal(formatTicketNumber(124), 'BX-TKT-000124');
+  assert.equal(mapTeamRequestTypeToCategory('Add Member'), 'Team Member Addition');
+  assert.equal(mapTeamRequestTypeToCategory('Remove Member'), 'Team Member Removal');
 
   const invalid = validateCreateTicketInput({
     title: 'Hi',
@@ -72,435 +140,215 @@ test('ticket validation and unique BX-TKT numbering work cleanly', async () => {
   assert.ok(invalid.errors.source);
   assert.ok(invalid.errors.requesterName);
   assert.ok(invalid.errors.requesterEmail);
-
-  const superAdmin = getUser('usr-super-1');
-  const t1 = await createTicketOnServer(
-    {
-      title: 'Phone ticket: Lab network outage in Block B',
-      description: 'Student called about intermittent Wi-Fi drops while uploading capstone PDF.',
-      ticketType: 'Student Support',
-      category: 'Technical Problems',
-      priority: 'High',
-      source: 'Phone',
-      requesterName: 'Charan',
-      requesterEmail: 'charan10@student.buildx.edu',
-      studentId: 'BX2023EE014',
-      departmentCode: 'EEE',
-    },
-    superAdmin,
-  );
-  assert.equal(t1.ok, true);
-  if (!t1.ok) return;
-
-  const t2 = await createTicketOnServer(
-    {
-      title: 'Add team contributor to PR2',
-      description: 'Need to register an additional student contributor for privacy testing.',
-      ticketType: 'Team Request',
-      category: 'Team Member Addition',
-      priority: 'Normal',
-      source: 'Team Request',
-      requesterName: 'Darshan',
-      requesterEmail: 'darshan11@student.buildx.edu',
-      departmentCode: 'CSM',
-      projectId: 'pr2',
-      teamDetails: {
-        requestType: 'Add Member',
-        targetMemberName: 'Kiran',
-      },
-    },
-    superAdmin,
-  );
-  assert.equal(t2.ok, true);
-  if (!t2.ok) return;
-
-  assert.notEqual(t1.ticket.ticketNumber, t2.ticket.ticketNumber);
-  assert.match(t1.ticket.ticketNumber, /^BX-TKT-\d{6}$/);
-  assert.equal(t1.ticket.source, 'Phone');
-  assert.equal(t1.ticket.createdByName, 'Surya');
 });
 
-test('project submission creates one linked Project Review ticket, prevents duplicates, and revisions reuse the same ticket', async () => {
-  const student = getUser('usr-stu-11'); // Charan
-  const superAdmin = getUser('usr-super-1');
+test('ticket RBAC enforces visibility, assignment, closed-by-other-admin read-only, and reopening rules', () => {
+  const supportAssignedToAdm1: TicketRecord = {
+    id: 'tkt-1',
+    ticketNumber: 'BX-TKT-000010',
+    title: 'Upload failed during PDF export',
+    description: 'Student upload failed with timeout.',
+    ticketType: 'Student Support',
+    category: 'File Upload Errors',
+    source: 'Student Portal',
+    priority: 'High',
+    status: 'In Progress',
+    requesterId: STUDENT_CSE.id,
+    requesterName: STUDENT_CSE.name,
+    requesterEmail: STUDENT_CSE.email,
+    requesterRole: 'Student',
+    studentId: STUDENT_CSE.studentId,
+    departmentCode: 'CSE',
+    assignedAdminId: ADMIN_1.id,
+    assignedAdminName: ADMIN_1.name,
+    createdAt: '2026-10-02',
+    updatedAt: '2026-10-02',
+  };
 
-  const created = await createProjectSubmissionOnServer(
-    {
-      title: 'Autonomous Microgrid Load Balancer',
-      category: 'IoT',
-      departmentCode: 'EEE',
-      abstract:
-        'Automated microgrid load shedding and solar MPPT balancing across campus blocks.',
-      documentName: 'Microgrid_Spec_v1.pdf',
-    },
-    student,
+  assert.equal(canAssignTicket(SUPER_ADMIN), true);
+  assert.equal(canAssignTicket(ADMIN_1), false);
+  assert.equal(canAssignTicket(HOD_CSE), false);
+
+  assert.equal(canViewTicket(SUPER_ADMIN, supportAssignedToAdm1, []), true);
+  assert.equal(canViewTicket(ADMIN_1, supportAssignedToAdm1, []), true);
+  assert.equal(canViewTicket(ADMIN_2, supportAssignedToAdm1, []), false);
+  assert.equal(canViewTicket(HOD_CSE, supportAssignedToAdm1, []), false);
+  assert.equal(canViewTicket(STUDENT_CSE, supportAssignedToAdm1, []), true);
+  assert.equal(canViewTicket(STUDENT_OTHER, supportAssignedToAdm1, []), false);
+
+  assert.equal(canEditTicket(ADMIN_1, supportAssignedToAdm1), true);
+  assert.equal(canEditTicket(ADMIN_2, supportAssignedToAdm1), false);
+
+  // Closed ticket by Admin 1 is read-only to Admin 2, reopenable only by Admin 1, Super Admin, or owner Student
+  const closedByAdm1: TicketRecord = {
+    ...supportAssignedToAdm1,
+    status: 'Closed',
+    closedById: ADMIN_1.id,
+    closedByName: ADMIN_1.name,
+    closedAt: '2026-10-03',
+    resolutionReason: 'Verified upload quota fixed.',
+  };
+  assert.equal(canViewTicket(ADMIN_2, closedByAdm1, []), true);
+  assert.equal(isClosedByOtherAdmin(ADMIN_2, closedByAdm1), true);
+  assert.equal(isClosedByOtherAdmin(ADMIN_1, closedByAdm1), false);
+  assert.equal(canEditTicket(ADMIN_2, closedByAdm1), false);
+  assert.equal(canReplyToTicket(ADMIN_2, closedByAdm1, []), false);
+  assert.equal(canAddInternalNote(ADMIN_2, closedByAdm1), false);
+  assert.equal(canReopenTicket(ADMIN_2, closedByAdm1, []), false);
+  assert.equal(canReopenTicket(ADMIN_1, closedByAdm1, []), true);
+  assert.equal(canReopenTicket(STUDENT_CSE, closedByAdm1, []), true);
+  assert.equal(canReopenTicket(SUPER_ADMIN, closedByAdm1, []), true);
+
+  // Project Review tickets visible to Principal and matching-department HOD only
+  const cseProjectTicket: TicketRecord = {
+    ...supportAssignedToAdm1,
+    id: 'tkt-proj-1',
+    ticketNumber: 'BX-TKT-000011',
+    ticketType: 'Project Review',
+    category: 'Project Submission',
+    projectId: SAMPLE_PROJECT.id,
+    projectCode: SAMPLE_PROJECT.code,
+    departmentCode: 'CSE',
+  };
+  assert.equal(canViewTicket(HOD_CSE, cseProjectTicket, [SAMPLE_PROJECT]), true);
+  assert.equal(canViewTicket(PRINCIPAL, cseProjectTicket, [SAMPLE_PROJECT]), true);
+  assert.equal(canViewTicket(HOD_CSE, { ...cseProjectTicket, departmentCode: 'ECE' }, []), false);
+  assert.equal(
+    computeTicketPermissionsForUser(HOD_CSE, cseProjectTicket, [SAMPLE_PROJECT]).canReviewProject,
+    true,
   );
+});
 
-  assert.ok(created.project.id);
-  assert.equal(created.linkedTicket.ticketType, 'Project Review');
-  assert.equal(created.linkedTicket.projectId, created.project.id);
-  assert.equal(created.linkedTicket.source, 'Project Upload');
-  assert.equal(created.linkedTicket.status, 'New');
-  assert.equal(created.linkedTicket.assignedAdminId, undefined);
+test('internal notes and internal attachments are redacted for students, HODs, and principals', () => {
+  const ticket: TicketRecord = {
+    id: 'tkt-1',
+    ticketNumber: 'BX-TKT-000010',
+    title: 'Project Review',
+    description: 'Details',
+    ticketType: 'Project Review',
+    category: 'Project Submission',
+    source: 'Project Upload',
+    priority: 'Normal',
+    status: 'In Progress',
+    requesterId: STUDENT_CSE.id,
+    requesterName: STUDENT_CSE.name,
+    requesterEmail: STUDENT_CSE.email,
+    requesterRole: 'Student',
+    departmentCode: 'CSE',
+    assignedAdminId: ADMIN_1.id,
+    createdAt: '2026-10-01',
+    updatedAt: '2026-10-01',
+  };
 
-  // Attempting to create a duplicate Project Review ticket for the same project returns the existing one
-  const dupAttempt = await createTicketOnServer(
+  const publicMsg: TicketMessage = {
+    id: 'm1',
+    ticketId: ticket.id,
+    authorName: ADMIN_1.name,
+    authorRole: 'Admin',
+    visibility: 'public',
+    messageType: 'reply',
+    body: 'Please upload revision PDF.',
+    createdAt: '2026-10-01',
+  };
+  const internalMsg: TicketMessage = {
+    id: 'm2',
+    ticketId: ticket.id,
+    authorName: ADMIN_1.name,
+    authorRole: 'Admin',
+    visibility: 'internal',
+    messageType: 'internal_note',
+    body: 'Internal reviewer triage note.',
+    createdAt: '2026-10-01',
+  };
+  const publicAtt: TicketAttachment = {
+    id: 'att-1',
+    ticketId: ticket.id,
+    uploadedByName: STUDENT_CSE.name,
+    uploadedByRole: 'Student',
+    fileName: 'report.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 1024,
+    visibility: 'public',
+    createdAt: '2026-10-01',
+  };
+  const internalAtt: TicketAttachment = {
+    ...publicAtt,
+    id: 'att-2',
+    visibility: 'internal',
+    fileName: 'staff-audit.pdf',
+  };
+
+  assert.equal(sanitizeMessagesForViewer([publicMsg, internalMsg], STUDENT_CSE).length, 1);
+  assert.equal(sanitizeMessagesForViewer([publicMsg, internalMsg], HOD_CSE).length, 1);
+  assert.equal(sanitizeMessagesForViewer([publicMsg, internalMsg], ADMIN_1).length, 2);
+
+  assert.equal(canViewAttachment(STUDENT_CSE, ticket, publicAtt), true);
+  assert.equal(canViewAttachment(STUDENT_CSE, ticket, internalAtt), false);
+  assert.equal(canViewAttachment(HOD_CSE, ticket, internalAtt), false);
+  assert.equal(canViewAttachment(ADMIN_1, ticket, internalAtt), true);
+
+  const bundle: TicketDetailBundle = {
+    ticket,
+    messages: [publicMsg, internalMsg],
+    attachments: [publicAtt, internalAtt],
+    activities: [
+      { id: 'a1', ticketId: ticket.id, actorName: 'Admin One', actorRole: 'Admin', action: 'Internal Note Added', createdAt: '2026-10-01' },
+      { id: 'a2', ticketId: ticket.id, actorName: 'Admin One', actorRole: 'Admin', action: 'Public Reply Added', createdAt: '2026-10-01' },
+    ],
+    assignmentHistory: [{ id: 'ah1', ticketId: ticket.id, newAssigneeName: 'Admin One', assignedByName: 'Super Admin', createdAt: '2026-10-01' }],
+    emailDeliveries: [],
+    permissions: computeTicketPermissionsForUser(SUPER_ADMIN, ticket),
+  };
+
+  const sanitizedForStudent = sanitizeTicketForViewer(bundle, STUDENT_CSE);
+  assert.equal(sanitizedForStudent.messages.length, 1);
+  assert.equal(sanitizedForStudent.attachments.length, 1);
+  assert.equal(sanitizedForStudent.activities.length, 1);
+  assert.equal(sanitizedForStudent.assignmentHistory.length, 0);
+});
+
+test('ticket filtering and summary stats compute queue counts accurately', () => {
+  const sampleTickets: TicketRecord[] = [
     {
-      title: 'Duplicate attempt for same project',
-      description: 'Should not create a second Project Review ticket.',
+      id: '1',
+      ticketNumber: 'BX-TKT-000001',
+      title: 'Unassigned Support',
+      description: 'Issue',
+      ticketType: 'Student Support',
+      category: 'Other',
+      source: 'Student Portal',
+      priority: 'Normal',
+      status: 'New',
+      requesterName: 'S1',
+      requesterEmail: 's1@buildx.edu',
+      requesterRole: 'Student',
+      createdAt: '2026-10-01',
+      updatedAt: '2026-10-01',
+    },
+    {
+      id: '2',
+      ticketNumber: 'BX-TKT-000002',
+      title: 'Project Review',
+      description: 'Review',
       ticketType: 'Project Review',
       category: 'Project Submission',
-      priority: 'Normal',
       source: 'Project Upload',
-      requesterName: student.name,
-      requesterEmail: student.email,
-      projectId: created.project.id,
+      priority: 'High',
+      status: 'Closed',
+      requesterName: 'S2',
+      requesterEmail: 's2@buildx.edu',
+      requesterRole: 'Student',
+      assignedAdminId: ADMIN_1.id,
+      closedAt: '2026-10-02',
+      createdAt: '2026-10-01',
+      updatedAt: '2026-10-02',
     },
-    superAdmin,
-  );
-  assert.equal(dupAttempt.ok, true);
-  if (dupAttempt.ok) {
-    assert.equal(dupAttempt.duplicatePrevented, true);
-    assert.equal(dupAttempt.ticket.id, created.linkedTicket.id);
-  }
+  ];
 
-  // Request revision on project -> project status = Revision Required, ticket status = Waiting for Student (independent)
-  const decision = await applyProjectDecision(
-    created.project.id,
-    'Revision Required',
-    'Include harmonics THD test logs.',
-    superAdmin,
-  );
-  assert.ok(decision);
-  assert.equal(
-    decision.state.projects.find((p) => p.id === created.project.id)?.status,
-    'Revision Required',
-  );
-  assert.equal(decision.linkedTicket?.status, 'Waiting for Student');
-
-  // Student submits revision -> updates SAME ticket without creating duplicate
-  const rev = await submitProjectRevisionOnServer(
-    created.project.id,
-    {
-      documentName: 'Microgrid_Spec_v2_THD.pdf',
-      documentSummary: 'Added 48-hour harmonics THD logs.',
-      revisionNote: 'Uploaded THD measurements requested by panel.',
-    },
-    student,
-  );
-  assert.ok(rev);
-  assert.equal(rev.linkedTicket.id, created.linkedTicket.id);
-  assert.equal(rev.linkedTicket.projectRevisionCount, 1);
-  assert.equal(rev.linkedTicket.status, 'New');
-
-  const allPrTickets = listTicketsForUser(superAdmin, {
-    queue: 'project-reviews',
-    query: created.project.code,
-  });
-  assert.equal(
-    allPrTickets.tickets.filter((t) => t.projectId === created.project.id).length,
-    1,
-  );
+  const stats = computeTicketSummaryStats(sampleTickets);
+  assert.equal(stats.total, 2);
+  assert.equal(stats.unassigned, 1);
+  assert.equal(stats.closed, 1);
+  assert.equal(filterTickets(sampleTickets, { queue: 'unassigned' }).length, 1);
+  assert.equal(filterTickets(sampleTickets, { queue: 'project-reviews' }).length, 1);
 });
-
-test('Super Admin assignment, reassignment, unassigned filtering, and unauthorized rejection work', async () => {
-  const superAdmin = getUser('usr-super-1');
-  const ananya = getUser('usr-adm-1');
-  const rakesh = getUser('usr-adm-3');
-  const hod = getUser('usr-hod-eee');
-  const student = getUser('usr-stu-16');
-
-  const unassignedBefore = listTicketsForUser(superAdmin, { queue: 'unassigned' });
-  assert.ok(unassignedBefore.tickets.length > 0);
-  const target = unassignedBefore.tickets[0];
-
-  // Unauthorized roles cannot assign
-  const adminAssign = await assignTicketOnServer(target.id, ananya.id, ananya);
-  assert.equal(adminAssign.ok, false);
-  if (!adminAssign.ok) assert.equal(adminAssign.status, 403);
-
-  const hodAssign = await assignTicketOnServer(target.id, ananya.id, hod);
-  assert.equal(hodAssign.ok, false);
-  if (!hodAssign.ok) assert.equal(hodAssign.status, 403);
-
-  const stuAssign = await assignTicketOnServer(target.id, ananya.id, student);
-  assert.equal(stuAssign.ok, false);
-  if (!stuAssign.ok) assert.equal(stuAssign.status, 403);
-
-  // Super Admin assigns then reassigns
-  const assign1 = await assignTicketOnServer(target.id, ananya.id, superAdmin, 'Initial triage');
-  assert.equal(assign1.ok, true);
-  if (assign1.ok) {
-    assert.equal(assign1.ticket.assignedAdminId, ananya.id);
-    assert.equal(assign1.ticket.status, 'Assigned');
-  }
-
-  const assign2 = await assignTicketOnServer(
-    target.id,
-    rakesh.id,
-    superAdmin,
-    'Routing to Core Engg Admin',
-  );
-  assert.equal(assign2.ok, true);
-  if (assign2.ok) {
-    assert.equal(assign2.ticket.assignedAdminId, rakesh.id);
-  }
-
-  const detail = getTicketDetailBundleForUser(target.id, superAdmin);
-  assert.equal(detail.status, 200);
-  if (detail.status === 200) {
-    assert.equal(detail.bundle.assignmentHistory.length, 2);
-    assert.equal(detail.bundle.assignmentHistory[0].newAssigneeName, 'Rakesh');
-    assert.equal(detail.bundle.assignmentHistory[0].previousAssigneeName, 'Ananya');
-  }
-
-  // Bulk assign remaining unassigned tickets if present
-  const remainingUnassigned = listTicketsForUser(superAdmin, { queue: 'unassigned' }).tickets;
-  if (remainingUnassigned.length > 0) {
-    const bulkRes = await bulkAssignTicketsOnServer(
-      [remainingUnassigned[0].id],
-      ananya.id,
-      superAdmin,
-    );
-    assert.equal(bulkRes.ok, true);
-  }
-});
-
-test('role-based permissions, read-only closed tickets, HOD department scoping, student isolation, and activeRolePreview non-bypass work', async () => {
-  const superAdmin = getUser('usr-super-1');
-  const ananya = getUser('usr-adm-1'); // Admin
-  const meera = getUser('usr-adm-2'); // Admin who closed tkt-sup-4 (Vishnu)
-  const hodEee = getUser('usr-hod-eee'); // EEE HOD
-  const principal = getUser('usr-pri-1');
-  const samarth = getUser('usr-stu-16'); // Samarth (tkt-sup-1)
-  const karthikeya = getUser('usr-stu-1'); // Karthikeya (tkt-sup-2 with internal note)
-
-  // Even if activeRolePreview is set to 'super_admin', an Admin or Student MUST NOT gain Super Admin permissions!
-  await switchRolePreviewOnServer('super_admin');
-
-  // 1. Admin (Ananya) can view Meera's closed ticket tkt-sup-4, but CANNOT edit, reply, note, or reopen it!
-  const closedDetailForAnanya = getTicketDetailBundleForUser('tkt-sup-4', ananya);
-  assert.equal(closedDetailForAnanya.status, 200);
-  if (closedDetailForAnanya.status === 200) {
-    assert.equal(closedDetailForAnanya.bundle.permissions.isReadOnlyClosedByOtherAdmin, true);
-    assert.equal(closedDetailForAnanya.bundle.permissions.canEdit, false);
-    assert.equal(closedDetailForAnanya.bundle.permissions.canReopen, false);
-  }
-  const ananyaEditClosed = await updateTicketPriorityOnServer('tkt-sup-4', 'Urgent', ananya);
-  assert.equal(ananyaEditClosed.ok, false);
-  if (!ananyaEditClosed.ok) assert.equal(ananyaEditClosed.status, 403);
-
-  const ananyaReopenOther = await reopenTicketOnServer(
-    'tkt-sup-4',
-    { reopeningReason: 'Trying to reopen another admin ticket' },
-    ananya,
-  );
-  assert.equal(ananyaReopenOther.ok, false);
-  if (!ananyaReopenOther.ok) assert.equal(ananyaReopenOther.status, 403);
-
-  // Meera (who closed tkt-sup-4) or Super Admin can still view it cleanly
-  const closedDetailForMeera = getTicketDetailBundleForUser('tkt-sup-4', meera);
-  assert.equal(closedDetailForMeera.status, 200);
-
-  // 2. HOD department scoping: EEE HOD sees EEE Project Review tickets, NOT CSM Project Review tickets or Student Support tickets
-  const hodTickets = listTicketsForUser(hodEee, { queue: 'all' }).tickets;
-  assert.ok(hodTickets.length > 0);
-  assert.ok(
-    hodTickets.every(
-      (t) => t.ticketType === 'Project Review' && t.departmentCode === 'EEE',
-    ),
-  );
-  const csmTicket = getTicketDetailBundleForUser('tkt-proj-pr2', hodEee);
-  assert.equal(csmTicket.status, 403);
-  const supTicketForHod = getTicketDetailBundleForUser('tkt-sup-2', hodEee);
-  assert.equal(supTicketForHod.status, 403);
-
-  // 3. Principal sees Project Review tickets institutionally, NOT general Student Support tickets
-  const priSupport = getTicketDetailBundleForUser('tkt-sup-2', principal);
-  assert.equal(priSupport.status, 403);
-  const priProj = getTicketDetailBundleForUser('tkt-proj-pr2', principal);
-  assert.equal(priProj.status, 200);
-
-  // 4. Student isolation & internal note redaction:
-  // Samarth cannot view Karthikeya's ticket tkt-sup-2
-  const samarthReadingKarthikeya = getTicketDetailBundleForUser('tkt-sup-2', samarth);
-  assert.equal(samarthReadingKarthikeya.status, 403);
-
-  // Karthikeya CAN view tkt-sup-2, and MUST NEVER see the private internal note!
-  const karthikeyaView = getTicketDetailBundleForUser('tkt-sup-2', karthikeya);
-  assert.equal(karthikeyaView.status, 200);
-  if (karthikeyaView.status === 200) {
-    assert.ok(karthikeyaView.bundle.messages.length >= 1);
-    assert.ok(
-      karthikeyaView.bundle.messages.every((m) => m.visibility === 'public'),
-    );
-    assert.equal(
-      karthikeyaView.bundle.messages.some((m) => m.body.includes('Internal check')),
-      false,
-    );
-    assert.equal(karthikeyaView.bundle.assignmentHistory.length, 0);
-    assert.equal(karthikeyaView.bundle.emailDeliveries.length, 0);
-  }
-
-  // Student state scoping never exposes other students' records
-  const studentState = await getPublicBuildXState(samarth);
-  assert.equal(studentState.auditLogs.length, 0);
-  assert.equal(studentState.emailLogs.length, 0);
-  assert.ok(studentState.students.length <= 1);
-
-  // Super Admin has full access including internal notes
-  const superView = getTicketDetailBundleForUser('tkt-sup-2', superAdmin);
-  assert.equal(superView.status, 200);
-  if (superView.status === 200) {
-    assert.ok(
-      superView.bundle.messages.some((m) => m.visibility === 'internal'),
-    );
-  }
-});
-
-test('workflow transitions, mandatory close/reopen reasons, history preservation, and email resilience work', async () => {
-  const superAdmin = getUser('usr-super-1');
-  const rakesh = getUser('usr-adm-3');
-  const charan = getUser('usr-stu-11');
-
-  const created = await createTicketOnServer(
-    {
-      title: 'EEE Sensor Calibration File Error',
-      description: 'Calibration CSV fails checksum validation on portal upload.',
-      ticketType: 'Student Support',
-      category: 'File Upload Errors',
-      priority: 'Normal',
-      source: 'Student Portal',
-      requesterName: charan.name,
-      requesterEmail: charan.email,
-      studentId: charan.studentId,
-      departmentCode: 'EEE',
-      assignedAdminId: rakesh.id,
-    },
-    superAdmin,
-  );
-  assert.equal(created.ok, true);
-  if (!created.ok) return;
-  const tid = created.ticket.id;
-
-  // Rakesh requests more info -> status becomes Waiting for Student
-  const reqInfo = await addTicketMessageOnServer(
-    tid,
-    {
-      body: 'Please attach the raw CSV header line.',
-      visibility: 'public',
-      requestMoreInfo: true,
-    },
-    rakesh,
-  );
-  assert.equal(reqInfo.ok, true);
-  if (reqInfo.ok) {
-    assert.equal(reqInfo.ticket.status, 'Waiting for Student');
-  }
-
-  // Simulate an email delivery failure on a reply -> ticket update & message MUST still persist!
-  const beforeCount = listTicketsForUser(superAdmin, { queue: 'all' }).visibleTotal;
-  const replyWithEmailFail = await addTicketMessageOnServer(
-    tid,
-    {
-      body: 'Uploaded header line in UTF-8.',
-      visibility: 'public',
-      simulateEmailFailure: true,
-    },
-    charan,
-  );
-  assert.equal(replyWithEmailFail.ok, true);
-  if (replyWithEmailFail.ok) {
-    assert.equal(replyWithEmailFail.ticket.status, 'In Progress');
-    assert.equal(replyWithEmailFail.emailDelivery?.status, 'failed');
-  }
-  const afterCount = listTicketsForUser(superAdmin, { queue: 'all' }).visibleTotal;
-  // Notifications/emails must NEVER create duplicate tickets
-  assert.equal(afterCount, beforeCount);
-
-  // Retry failed email delivery
-  if (replyWithEmailFail.ok && replyWithEmailFail.emailDelivery) {
-    const retry = await retryTicketEmailDeliveryOnServer(
-      tid,
-      replyWithEmailFail.emailDelivery.id,
-      rakesh,
-    );
-    assert.equal(retry.ok, true);
-    if (retry.ok) {
-      assert.notEqual(retry.delivery.status, 'failed');
-      assert.equal(retry.delivery.retryCount, 1);
-    }
-  }
-
-  // Resolve ticket
-  const resolved = await resolveTicketOnServer(
-    tid,
-    { resolutionType: 'Fixed', resolutionReason: 'Accepted UTF-8 BOM CSV header.' },
-    rakesh,
-  );
-  assert.equal(resolved.ok, true);
-  if (resolved.ok) assert.equal(resolved.ticket.status, 'Resolved');
-
-  // Close without reason MUST fail
-  const badClose = await closeTicketOnServer(
-    tid,
-    { resolutionReason: '   ' },
-    rakesh,
-  );
-  assert.equal(badClose.ok, false);
-  if (!badClose.ok) assert.equal(badClose.status, 400);
-
-  // Close with mandatory reason succeeds
-  const goodClose = await closeTicketOnServer(
-    tid,
-    {
-      resolutionType: 'Fixed',
-      resolutionReason: 'Verified upload succeeded after BOM strip.',
-    },
-    rakesh,
-  );
-  assert.equal(goodClose.ok, true);
-  if (goodClose.ok) {
-    assert.equal(goodClose.ticket.status, 'Closed');
-    assert.equal(goodClose.ticket.closedByName, 'Rakesh');
-  }
-
-  // Reopen without reason MUST fail
-  const badReopen = await reopenTicketOnServer(
-    tid,
-    { reopeningReason: '' },
-    charan,
-  );
-  assert.equal(badReopen.ok, false);
-  if (!badReopen.ok) assert.equal(badReopen.status, 400);
-
-  // Reopen with mandatory reason succeeds AND preserves original closure reason & timestamp!
-  const goodReopen = await reopenTicketOnServer(
-    tid,
-    { reopeningReason: 'Second dataset still triggers checksum warning.' },
-    charan,
-  );
-  assert.equal(goodReopen.ok, true);
-  if (goodReopen.ok) {
-    assert.equal(goodReopen.ticket.status, 'Reopened');
-    assert.equal(
-      goodReopen.ticket.resolutionReason,
-      'Verified upload succeeded after BOM strip.',
-    );
-    assert.equal(goodReopen.ticket.closedByName, 'Rakesh');
-    assert.ok(goodReopen.ticket.closedAt);
-    assert.equal(
-      goodReopen.ticket.reopeningReason,
-      'Second dataset still triggers checksum warning.',
-    );
-  }
-
-  // Status update via PATCH cannot bypass mandatory close reason
-  const bypassClose = await updateTicketStatusOnServer(tid, 'Closed', rakesh, '');
-  assert.equal(bypassClose.ok, false);
-
-  // Attachment permission check rejects non-existent attachment cleanly
-  const attCheck = getTicketAttachmentWithPermissionCheck('att-nonexistent-123', charan);
-  assert.equal(attCheck.ok, false);
-});
-

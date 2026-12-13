@@ -1,3 +1,4 @@
+import { countPhoneDigits, validatePhoneNumber } from '@/lib/analytics';
 import type {
   OrganizationHierarchyTier,
   OrganizationLeadershipRole,
@@ -117,10 +118,6 @@ export function partitionOrganizationPeople(members: OrganizationMember[]): {
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function countPhoneDigits(value: string): number {
-  return value.replace(/\D/g, '').length;
-}
-
 export interface OrganizationValidationResult {
   valid: boolean;
   errors: Record<string, string>;
@@ -158,11 +155,9 @@ export function validateOrganizationInput(input: {
   if (!input.contactEmail || !EMAIL_REGEX.test(input.contactEmail.trim())) {
     errors.contactEmail = 'Enter a valid organization contact email.';
   }
-  const phone = (input.contactPhone ?? '').trim();
-  if (!phone) {
-    errors.contactPhone = 'Contact phone number is required.';
-  } else if (countPhoneDigits(phone) < 7) {
-    errors.contactPhone = 'Enter a valid contact phone number (at least 7 digits).';
+  const contactPhoneError = validatePhoneNumber(input.contactPhone, { required: true });
+  if (contactPhoneError) {
+    errors.contactPhone = contactPhoneError;
   }
   if (input.foundedYear !== undefined) {
     const maxYear = new Date().getFullYear() + 1;

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateChangePasswordInput } from '@/lib/analytics';
 import { requireAuth } from '@/lib/api-guard';
-import { getPublicBuildXState, updateAdminPasswordOnServer } from '@/lib/server-store';
+import { getPublicBuildXState } from '@/lib/server-store';
+import { updateSupabaseUserPassword } from '@/lib/supabase/auth';
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   try {
@@ -23,10 +24,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ errors: validation.errors }, { status: 400 });
     }
 
-    const state = await updateAdminPasswordOnServer(
-      String(body.newPassword),
-      auth.user.id,
-    );
+    const updated = await updateSupabaseUserPassword(String(body.newPassword));
+    if (!updated.ok) {
+      return NextResponse.json(
+        { error: updated.error ?? 'Failed to update Supabase password.' },
+        { status: 400 },
+      );
+    }
+    const state = await getPublicBuildXState(auth.user);
     return NextResponse.json({ state });
   } catch {
     return NextResponse.json({ error: 'Invalid password payload.' }, { status: 400 });

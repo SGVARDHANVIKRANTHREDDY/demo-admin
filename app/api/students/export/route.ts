@@ -7,7 +7,7 @@ import { getPublicBuildXState } from '@/lib/server-store';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireStaffAuth(req);
+  const auth = await requireStaffAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
   const state = await getPublicBuildXState(auth.user);
   const includePhone = canViewAllContactNumbers(auth.user);

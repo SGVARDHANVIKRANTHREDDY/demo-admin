@@ -10,7 +10,7 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 35 * 1024 * 1024;
 
 export async function POST(req: NextRequest) {
-  const denied = guardMutation(req);
+  const denied = await guardMutation(req);
   if (denied) return denied;
 
   try {

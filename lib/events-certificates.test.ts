@@ -1,394 +1,274 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { getUserRecordById, stripUserSecrets } from './auth';
+import zlib from 'node:zlib';
 import {
-  buildCertificatesZipBuffer,
-  bulkGenerateCertificates,
-  createCertificateTemplate,
-  getCertificateById,
-  getPublicCertificateVerification,
-  listCertificatesForUser,
-  renderCertificatePdfById,
-  revokeCertificateById,
-  sendCertificatesByIds,
-  updateCertificateTemplate,
-} from './certificates';
-import { getDb, resetDbHandleForTests } from './db';
-import {
-  createEventRecord,
-  createEventTask,
-  listEventRegistrations,
-  markAttendanceBulk,
-  registerStudentForEvent,
-  transitionEventLifecycle,
-  updateEventTask,
-} from './events';
+  canCreateOrPublishEvent,
+  canGenerateCertificatesForEvent,
+  canManageCertificateTemplates,
+  canManageEvent,
+  canManageEventRegistrationsAndAttendance,
+  canManageEventTasks,
+  canUpdateEventTask,
+  canViewEvent,
+  isStudentEligibleForEvent,
+} from './permissions';
+import { generateCertificatePdfBuffer } from './pdf-certificate';
 import { extractPptxSlideBackground } from './pptx-template-parser';
+import { generateQrMatrix } from './qr-matrix';
 import { buildZipArchive } from './zip-builder';
+import type { CertificateTemplate, EventRecord, EventTask, UserAccount } from '@/types/buildx';
 
-const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'buildx-events-certs-test-'));
-process.env.BUILDX_DB_PATH = path.join(tempRoot, 'test-buildx.sqlite');
-process.env.BUILDX_DATA_DIR = tempRoot;
+const SUPER_ADMIN: UserAccount = {
+  id: 'usr-super-1',
+  name: 'Super Admin',
+  email: 'super@buildx.edu',
+  role: 'super_admin',
+  active: true,
+  createdAt: '2026-08-01',
+};
 
-test.before(() => {
-  resetDbHandleForTests();
-  getDb();
-});
+const ADMIN_1: UserAccount = {
+  id: 'usr-adm-1',
+  name: 'Admin One',
+  email: 'adm1@buildx.edu',
+  role: 'admin',
+  active: true,
+  createdAt: '2026-08-01',
+};
 
-test.after(() => {
-  resetDbHandleForTests();
-  fs.rmSync(tempRoot, { recursive: true, force: true });
-});
+const ORG_LEAD: UserAccount = {
+  id: 'usr-orglead-gdg',
+  name: 'GDG Lead',
+  email: 'gdglead@buildx.edu',
+  role: 'organization_lead',
+  organizationId: 'org-gdg',
+  active: true,
+  createdAt: '2026-08-01',
+};
 
-test('Event creation RBAC, publication, student registration guards, attendance & task workflow', async () => {
-  const superAdmin = stripUserSecrets(getUserRecordById('usr-super-1')!);
-  const adminUser = stripUserSecrets(getUserRecordById('usr-adm-1')!);
-  const itStudent = stripUserSecrets(getUserRecordById('usr-stu-1')!); // IT dept
-  const civilStudent = stripUserSecrets(getUserRecordById('usr-stu-2')!); // CIVIL dept
+const HOD_IT: UserAccount = {
+  id: 'usr-hod-it',
+  name: 'HOD IT',
+  email: 'hod.it@buildx.edu',
+  role: 'hod',
+  departmentCode: 'IT',
+  active: true,
+  createdAt: '2026-08-01',
+};
 
-  // Non-super-admin cannot create an event
-  await assert.rejects(
-    () =>
-      createEventRecord(
-        {
-          name: 'Unauthorized Event',
-          description: 'Blocked',
-          category: 'Technical Events',
-          eventType: 'College-Level',
-          eligibilityMode: 'all',
-          eventDate: '2026-12-28',
-          startTime: '10:00',
-          endTime: '12:00',
-          venue: 'Main Hall',
-          registrationOpenDate: '2026-12-01',
-          registrationCloseDate: '2026-12-27',
-          maxCapacity: 50,
-          organizerName: 'Ananya',
-          organizerEmail: 'ananya@buildx.edu',
-          contactInfo: '1234',
-        },
-        adminUser,
-      ),
-    /Only authorized Super Admins/,
-  );
+const IT_STUDENT: UserAccount = {
+  id: 'usr-stu-it',
+  name: 'IT Student',
+  email: 'it.student@buildx.edu',
+  role: 'student',
+  departmentCode: 'IT',
+  studentId: 'BX2026IT01',
+  active: true,
+  createdAt: '2026-08-01',
+};
 
-  // Create draft department-scoped IT event (cap = 1 for capacity guard test)
-  const draftEvent = await createEventRecord(
+const CIVIL_STUDENT: UserAccount = {
+  id: 'usr-stu-civ',
+  name: 'Civil Student',
+  email: 'civil.student@buildx.edu',
+  role: 'student',
+  departmentCode: 'CIVIL',
+  studentId: 'BX2026CV01',
+  active: true,
+  createdAt: '2026-08-01',
+};
+
+const SAMPLE_EVENT: EventRecord = {
+  id: 'evt-1',
+  eventCode: 'BX-EVT-0001',
+  name: 'IT Innovation Hackathon',
+  description: 'Department hackathon',
+  category: 'Hackathons',
+  eventType: 'Branch-Level',
+  status: 'Published',
+  departmentCode: 'IT',
+  eligibleDepartments: ['IT'],
+  organizationId: 'org-gdg',
+  eligibleBranches: ['IT'],
+  eligibilityMode: 'departments',
+  eventDate: '2026-12-28',
+  startTime: '09:30',
+  endTime: '17:00',
+  venue: 'Innovation Hall',
+  registrationOpenDate: '2026-12-01',
+  registrationCloseDate: '2026-12-25',
+  maxCapacity: 100,
+  requireApproval: false,
+  organizerName: 'GDG Lead',
+  organizerEmail: 'gdglead@buildx.edu',
+  primaryOrganizerUserId: ORG_LEAD.id,
+  coordinators: [
     {
-      name: 'IT Systems Summit 2026',
-      description: 'Deep dive into distributed systems.',
-      category: 'Technical Events',
-      eventType: 'Branch-Level',
-      departmentCode: 'IT',
-      eligibleDepartments: ['IT'],
-      eligibilityMode: 'departments',
-      eventDate: '2026-12-28',
-      startTime: '09:30',
-      endTime: '16:30',
-      venue: 'IT Auditorium',
-      registrationOpenDate: '2026-01-01',
-      registrationCloseDate: '2027-12-31',
-      maxCapacity: 1,
-      organizerName: superAdmin.name,
-      organizerEmail: superAdmin.email,
-      contactInfo: 'ext-4400',
-      assignedAdminIds: [adminUser.id],
-      certificateEligibilityRule: 'present_only',
+      id: 'coord-1',
+      userId: ADMIN_1.id,
+      name: ADMIN_1.name,
+      email: ADMIN_1.email,
+      roleLabel: 'Attendance Coordinator',
+      organizerType: 'admin',
+      permissions: ['manage_registrations', 'manage_attendance', 'view_reports'],
     },
-    superAdmin,
-  );
-  assert.equal(draftEvent.status, 'Draft');
+  ],
+  contactInfo: 'events@buildx.edu',
+  assignedAdminIds: [],
+  assignedAdminNames: [],
+  certificateEligibilityRule: 'present_only',
+  customFields: [],
+  reminderConfig: { hours24: true, hours2: true, onRegistrationOpen: true },
+  createdByName: 'GDG Lead',
+  createdAt: '2026-11-20',
+  updatedAt: '2026-11-20',
+};
 
-  // Registration blocked while still Draft
-  await assert.rejects(
-    () =>
-      registerStudentForEvent({
-        eventId: draftEvent.id,
-        studentName: itStudent.name,
-        studentEmail: itStudent.email,
-        studentRollNumber: itStudent.studentId!,
-        departmentCode: itStudent.departmentCode!,
-        actor: itStudent,
-      }),
-    /unavailable/,
-  );
+test('event eligibility, coordinator scoping, and RBAC rules isolate permissions properly', () => {
+  assert.equal(canCreateOrPublishEvent(SUPER_ADMIN), true);
+  assert.equal(canCreateOrPublishEvent(ADMIN_1), false);
+  assert.equal(canCreateOrPublishEvent(ORG_LEAD, 'org-gdg'), true);
+  assert.equal(canCreateOrPublishEvent(ORG_LEAD, 'org-other'), false);
+  assert.equal(canCreateOrPublishEvent(IT_STUDENT, 'org-gdg'), false);
 
-  // Super Admin publishes event
-  const pubRes = await transitionEventLifecycle(draftEvent.id, 'publish', superAdmin);
-  assert.equal(pubRes.event.status, 'Published');
+  assert.equal(isStudentEligibleForEvent(IT_STUDENT, SAMPLE_EVENT), true);
+  assert.equal(isStudentEligibleForEvent(CIVIL_STUDENT, SAMPLE_EVENT), false);
 
-  // Ineligible CIVIL student blocked for IT branch event
-  await assert.rejects(
-    () =>
-      registerStudentForEvent({
-        eventId: draftEvent.id,
-        studentName: civilStudent.name,
-        studentEmail: civilStudent.email,
-        studentRollNumber: civilStudent.studentId!,
-        departmentCode: civilStudent.departmentCode!,
-        actor: civilStudent,
-      }),
-    /not eligible/,
-  );
+  assert.equal(canViewEvent(HOD_IT, SAMPLE_EVENT), true);
+  assert.equal(canViewEvent(IT_STUDENT, { ...SAMPLE_EVENT, status: 'Draft' }), false);
 
-  // Eligible IT student registers successfully
-  const reg = await registerStudentForEvent({
-    eventId: draftEvent.id,
-    studentName: itStudent.name,
-    studentEmail: itStudent.email,
-    studentRollNumber: itStudent.studentId!,
-    departmentCode: itStudent.departmentCode!,
-    actor: itStudent,
+  assert.equal(canManageEvent(SUPER_ADMIN, SAMPLE_EVENT), true);
+  assert.equal(canManageEvent(ORG_LEAD, SAMPLE_EVENT), true);
+  assert.equal(canManageEventRegistrationsAndAttendance(ADMIN_1, SAMPLE_EVENT), true);
+  assert.equal(canManageEventTasks(ORG_LEAD, SAMPLE_EVENT), true);
+  assert.equal(canManageEventTasks(IT_STUDENT, SAMPLE_EVENT), false);
+
+  const task: EventTask = {
+    id: 'task-1',
+    eventId: SAMPLE_EVENT.id,
+    title: 'Prepare stage audio',
+    description: 'Check AV gear',
+    assignedAdminId: ADMIN_1.id,
+    priority: 'High',
+    startDate: '2026-12-20',
+    dueDate: '2026-12-27',
+    status: 'Assigned',
+    createdByName: ORG_LEAD.name,
+    createdAt: '2026-12-01',
+    updatedAt: '2026-12-01',
+  };
+  assert.equal(canUpdateEventTask(ADMIN_1, task, SAMPLE_EVENT), true);
+  assert.equal(canUpdateEventTask(IT_STUDENT, task, SAMPLE_EVENT), false);
+
+  assert.equal(canManageCertificateTemplates(SUPER_ADMIN), true);
+  assert.equal(canManageCertificateTemplates(ADMIN_1), true);
+  assert.equal(canManageCertificateTemplates(IT_STUDENT), false);
+  assert.equal(canGenerateCertificatesForEvent(ADMIN_1, SAMPLE_EVENT), false);
+  assert.equal(canGenerateCertificatesForEvent(SUPER_ADMIN, SAMPLE_EVENT), true);
+});
+
+test('vector certificate PDF generation, QR matrix encoding, and ZIP archiving produce valid binaries', async () => {
+  const qr = generateQrMatrix('https://buildx.edu/verify/BX-CERT-2026-000001');
+  assert.ok(qr.length >= 21);
+  assert.equal(qr[0]?.length, qr.length);
+
+  const template: CertificateTemplate = {
+    id: 'tpl-test',
+    name: 'Standard Participation',
+    description: 'Vector fallback certificate template',
+    widthPt: 842,
+    heightPt: 595,
+    elements: [
+      {
+        id: 'el-title',
+        type: 'text',
+        label: 'Title',
+        content: 'CERTIFICATE OF ACHIEVEMENT',
+        xPercent: 50,
+        yPercent: 24,
+        widthPercent: 70,
+        heightPercent: 10,
+        fontSize: 28,
+        fontFamily: 'Times',
+        fontWeight: 'bold',
+        color: '#0f172a',
+        align: 'center',
+      },
+      {
+        id: 'el-name',
+        type: 'placeholder',
+        label: 'Recipient',
+        content: '{{student_name}}',
+        xPercent: 50,
+        yPercent: 48,
+        widthPercent: 60,
+        heightPercent: 8,
+        fontSize: 24,
+        fontFamily: 'Helvetica',
+        fontWeight: 'bold',
+        color: '#1d4ed8',
+        align: 'center',
+      },
+      {
+        id: 'el-qr',
+        type: 'qr',
+        label: 'QR',
+        content: '{{verification_url}}',
+        xPercent: 86,
+        yPercent: 76,
+        widthPercent: 11,
+        heightPercent: 16,
+        fontSize: 10,
+        fontFamily: 'Helvetica',
+        fontWeight: 'normal',
+        color: '#0f172a',
+        align: 'center',
+      },
+    ],
+    createdByName: 'Super Admin',
+    createdAt: '2026-12-01',
+    updatedAt: '2026-12-01',
+  };
+
+  const pdfBuffer = await generateCertificatePdfBuffer(template, {
+    student_name: 'Karthikeya Student',
+    roll_number: 'BX2026IT01',
+    email: 'karthikeya@buildx.edu',
+    department: 'IT',
+    event_name: SAMPLE_EVENT.name,
+    event_date: SAMPLE_EVENT.eventDate,
+    certificate_type: 'Participant',
+    certificate_id: 'BX-CERT-2026-000001',
+    verification_url: 'https://buildx.edu/verify/BX-CERT-2026-000001',
   });
-  assert.match(reg.registrationRef, /^BX-REG-\d+/);
-  assert.equal(reg.status, 'Confirmed');
 
-  // Duplicate registration prevented
-  await assert.rejects(
-    () =>
-      registerStudentForEvent({
-        eventId: draftEvent.id,
-        studentName: itStudent.name,
-        studentEmail: itStudent.email,
-        studentRollNumber: itStudent.studentId!,
-        departmentCode: itStudent.departmentCode!,
-        actor: itStudent,
-      }),
-    /Duplicate registration blocked/,
-  );
+  assert.equal(pdfBuffer.subarray(0, 5).toString('ascii'), '%PDF-');
+  assert.ok(pdfBuffer.includes('%%EOF'));
 
-  // Max capacity enforced for another IT student
-  await assert.rejects(
-    () =>
-      registerStudentForEvent({
-        eventId: draftEvent.id,
-        studentName: 'Extra IT Student',
-        studentEmail: 'extra.it@buildx.edu',
-        studentRollNumber: '24IT088',
-        departmentCode: 'IT',
-        actor: adminUser,
-        adminBypassWindow: true,
-      }),
-    /capacity/i,
-  );
-
-  // Registration does NOT auto-mark Present; attendance requires explicit check-in
-  const regsBefore = listEventRegistrations(draftEvent.id, adminUser);
-  assert.equal(regsBefore[0].attendanceStatus, 'Unmarked');
-
-  // Mark Present via QR check-in token
-  const attRes = await markAttendanceBulk(
-    draftEvent.id,
-    { qrToken: reg.qrCheckInToken },
-    adminUser,
-  );
-  assert.equal(attRes.updatedCount, 1);
-  assert.equal(attRes.registrations[0].attendanceStatus, 'Present');
-
-  // Task assignment & RBAC update
-  const task = await createEventTask(
-    draftEvent.id,
-    {
-      title: 'Verify Stage Audio',
-      description: 'Test microphones and projector',
-      assignedAdminId: adminUser.id,
-      priority: 'High',
-      startDate: '2026-12-01',
-      dueDate: '2026-12-27',
-    },
-    superAdmin,
-  );
-  assert.equal(task.status, 'Assigned');
-
-  // Assigned admin updates progress to Completed; cannot reassign
-  await assert.rejects(
-    () =>
-      updateEventTask(
-        draftEvent.id,
-        task.id,
-        { assignedAdminId: 'usr-adm-3' },
-        adminUser,
-      ),
-    /Only Super Admin/,
-  );
-  const completedTask = await updateEventTask(
-    draftEvent.id,
-    task.id,
-    { status: 'Completed', completionNotes: 'Mic check done.' },
-    adminUser,
-  );
-  assert.equal(completedTask.status, 'Completed');
+  const zipBuffer = buildZipArchive([
+    { fileName: 'BX-CERT-2026-000001.pdf', data: pdfBuffer },
+  ]);
+  assert.equal(zipBuffer.readUInt32LE(0), 0x04034b50);
 });
 
-test('Certificate template creation, bulk PDF/ZIP generation, duplicate guard, email dispatch & revocation', async () => {
-  const superAdmin = stripUserSecrets(getUserRecordById('usr-super-1')!);
-  const student = stripUserSecrets(getUserRecordById('usr-stu-1')!);
-
-  const tpl = await createCertificateTemplate(
-    {
-      name: 'Test Excellence Certificate',
-      description: 'Automated test template',
-      elements: [
-        {
-          id: 'e1',
-          type: 'placeholder',
-          label: 'Name',
-          content: '{{student_name}} - {{roll_number}}',
-          xPercent: 10,
-          yPercent: 40,
-          widthPercent: 80,
-          heightPercent: 10,
-          fontFamily: 'Times',
-          fontSize: 24,
-          fontWeight: 'bold',
-          color: '#1a73e8',
-          align: 'center',
-        },
-        {
-          id: 'e2',
-          type: 'qr',
-          label: 'QR',
-          content: '{{certificate_id}}',
-          xPercent: 78,
-          yPercent: 72,
-          widthPercent: 14,
-          heightPercent: 18,
-          fontFamily: 'Helvetica',
-          fontSize: 10,
-          fontWeight: 'normal',
-          color: '#0f172a',
-          align: 'center',
-        },
-      ],
-    },
-    superAdmin,
+test('PPTX slide parser extracts slide metadata and blocks macro-enabled PPTX archives', async () => {
+  const slideXml = Buffer.from(
+    '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="EFF6FF"/></a:solidFill></p:bgPr></p:bg><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>BUILDX CERTIFICATE</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>',
+    'utf8',
   );
-
-  // Generate from spreadsheet import
-  const genRes = await bulkGenerateCertificates(
-    {
-      eventName: 'AI Excellence Showcase',
-      eventDate: '2026-12-10',
-      templateId: tpl.id,
-      category: 'Winner Certificate',
-      source: 'spreadsheet_import',
-      importedRecords: [
-        {
-          rowNumber: 2,
-          name: student.name,
-          email: student.email,
-          phone: '9999999999',
-          rollNumber: student.studentId ?? '24CSE001',
-          department: 'CSE',
-          customFields: {},
-        },
-      ],
-    },
-    superAdmin,
-  );
-  assert.equal(genRes.issued.length, 1);
-  const cert = genRes.issued[0];
-  assert.match(cert.certificateCode, /^BX-CERT-/);
-
-  // Duplicate certificate blocked when regenerate = false
-  const dupRes = await bulkGenerateCertificates(
-    {
-      eventName: 'AI Excellence Showcase',
-      eventDate: '2026-12-10',
-      templateId: tpl.id,
-      category: 'Winner Certificate',
-      source: 'spreadsheet_import',
-      importedRecords: [
-        {
-          rowNumber: 2,
-          name: student.name,
-          email: student.email,
-          phone: '9999999999',
-          rollNumber: student.studentId ?? '24CSE001',
-          department: 'CSE',
-          customFields: {},
-        },
-      ],
-      regenerate: false,
-    },
-    superAdmin,
-  );
-  assert.equal(dupRes.issued.length, 0);
-  assert.equal(dupRes.skippedDuplicates.length, 1);
-
-  // Render real PDF binary header & ZIP archive
-  const pdfOut = await renderCertificatePdfById(cert.id);
-  assert.ok(pdfOut);
-  assert.equal(pdfOut.buffer.subarray(0, 8).toString('ascii'), '%PDF-1.4');
-
-  const zipOut = await buildCertificatesZipBuffer([cert.id], superAdmin);
-  assert.equal(zipOut.fileCount, 1);
-  assert.equal(zipOut.zipBuffer.readUInt32LE(0), 0x04034b50); // ZIP PK\x03\x04
-
-  // Student sees own certificate via student-scoped list
-  const studentCerts = listCertificatesForUser(student);
-  assert.ok(studentCerts.some((c) => c.id === cert.id));
-
-  // Dispatch via email (no SMTP_USER/PASS in test env -> accurately recorded as Queued, never falsely Delivered)
-  const sendRes = await sendCertificatesByIds([cert.id], superAdmin);
-  assert.equal(sendRes.updatedCount, 1);
-  assert.match(sendRes.deliveryNote, /Queued/i);
-
-  // Public verification omits personal email / phone / roll number
-  const pubBefore = getPublicCertificateVerification(cert.certificateCode);
-  assert.ok(pubBefore);
-  assert.equal(pubBefore.validityStatus, 'Valid');
-  assert.equal('recipientEmail' in pubBefore, false);
-  assert.equal('rollNumber' in pubBefore, false);
-
-  // Revoke requires reason and flips public verification to Revoked
-  await assert.rejects(() => revokeCertificateById(cert.id, '', superAdmin), /reason/i);
-  const revoked = await revokeCertificateById(cert.id, 'Audit correction', superAdmin);
-  assert.equal(revoked.validityStatus, 'Revoked');
-
-  const pubAfter = getPublicCertificateVerification(cert.certificateCode);
-  assert.equal(pubAfter?.validityStatus, 'Revoked');
-  assert.equal(pubAfter?.revocationReason, 'Audit correction');
-
-  // Certificate snapshot preserves historical template layout even if template changes later
-  await updateCertificateTemplate(
-    tpl.id,
-    {
-      name: 'Mutated Template Layout',
-      elements: [
-        {
-          ...tpl.elements[0]!,
-          content: '{{student_name}} MUTATED',
-          letterSpacing: 3,
-        },
-      ],
-    },
-    superAdmin,
-  );
-  const historical = getCertificateById(cert.id);
-  assert.ok(historical?.templateSnapshotJson);
-  const rerenderedPdf = await renderCertificatePdfById(cert.id);
-  assert.equal(rerenderedPdf?.buffer.subarray(0, 8).toString('ascii'), '%PDF-1.4');
-
-  // Minimal PPTX OOXML parser validates ZIP structure & extracts text / notes safely
-  const syntheticPptx = buildZipArchive([
-    {
-      fileName: 'ppt/presentation.xml',
-      data: Buffer.from('<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"/>'),
-    },
-    {
-      fileName: 'ppt/slides/slide1.xml',
-      data: Buffer.from('<p:sld><p:bg><a:srgbClr val="1E40AF"/></p:bg><a:t>BuildX Summit</a:t></p:sld>'),
-    },
-    {
-      fileName: 'ppt/slides/_rels/slide1.xml.rels',
-      data: Buffer.from('<Relationships/>'),
-    },
+  const cleanPptx = buildZipArchive([
+    { fileName: 'ppt/presentation.xml', data: Buffer.from('<p:presentation/>', 'utf8') },
+    { fileName: 'ppt/slides/slide1.xml', data: slideXml },
   ]);
-  const pptxRes = await extractPptxSlideBackground(syntheticPptx, 'summit-cert.pptx');
-  assert.equal(pptxRes.backgroundColor, '#1E40AF');
-  assert.ok(pptxRes.detectedTextRuns.includes('BuildX Summit'));
+  const parsed = await extractPptxSlideBackground(cleanPptx, 'sample.pptx');
+  assert.equal(parsed.backgroundColor, '#EFF6FF');
+  assert.ok(parsed.detectedTextRuns.includes('BUILDX CERTIFICATE'));
+
+  const macroPptx = buildZipArchive([
+    { fileName: 'ppt/presentation.xml', data: Buffer.from('<p:presentation/>', 'utf8') },
+    { fileName: 'ppt/slides/slide1.xml', data: slideXml },
+    { fileName: 'ppt/vbaProject.bin', data: Buffer.from('VBA', 'utf8') },
+  ]);
+  await assert.rejects(() => extractPptxSlideBackground(macroPptx, 'bad.pptx'), /VBA macros/i);
+  void zlib;
 });

@@ -1,3 +1,4 @@
+import { countPhoneDigits, validatePhoneNumber } from '@/lib/analytics';
 import type {
   ImportColumnMappingItem,
   ImportDestinationField,
@@ -57,11 +58,7 @@ export function isValidEmailAddress(value: string): boolean {
 }
 
 export function isValidPhoneNumber(value: string): boolean {
-  const clean = value.trim();
-  if (!clean) return true;
-  if (/[a-zA-Z]/.test(clean)) return false;
-  const digits = clean.replace(/\D/g, '');
-  return digits.length >= 7 && digits.length <= 15;
+  return validatePhoneNumber(value, { required: false }) === null;
 }
 
 export function sanitizeFieldKey(raw: string): string {
@@ -79,7 +76,7 @@ function detectColumnType(values: string[]): SpreadsheetColumnDataType {
   const emailHits = nonEmpty.filter((v) => isValidEmailAddress(v)).length;
   if (emailHits / nonEmpty.length >= 0.6) return 'email';
   const phoneHits = nonEmpty.filter(
-    (v) => isValidPhoneNumber(v) && /\d{7,}/.test(v.replace(/\D/g, '')),
+    (v) => isValidPhoneNumber(v) && countPhoneDigits(v) >= 7,
   ).length;
   if (phoneHits / nonEmpty.length >= 0.6) return 'phone';
   const dateHits = nonEmpty.filter((v) =>

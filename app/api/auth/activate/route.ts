@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { attachSessionCookie, verifyRequestOrigin } from '@/lib/auth';
+import { verifyRequestOrigin } from '@/lib/auth';
 import {
   activateOrganizationLeadAccount,
   inspectOrganizationInvitationToken,
 } from '@/lib/organizations';
+import { signInWithSupabasePassword } from '@/lib/supabase/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
   if (!token) {
     return NextResponse.json({ valid: false, reason: 'Missing activation token.' }, { status: 400 });
   }
-  const result = inspectOrganizationInvitationToken(token);
+  const result = await inspectOrganizationInvitationToken(token);
   return NextResponse.json(result, { status: result.valid ? 200 : 400 });
 }
 
@@ -35,9 +36,14 @@ export async function POST(req: NextRequest) {
       password: body.password,
     });
 
-    const res = NextResponse.json({ user, invitation });
-    attachSessionCookie(res, false, req, { id: user.id, role: user.role });
-    return res;
+    const signInResult = await signInWithSupabasePassword(user.email, body.password);
+    if (!signInResult.ok) {
+      return NextResponse.json(
+        { error: signInResult.error ?? 'Account activated, please sign in.' },
+        { status: 200 },
+      );
+    }
+    return NextResponse.json({ user: signInResult.user ?? user, invitation });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Account activation failed.';
     return NextResponse.json({ error: msg }, { status: 400 });

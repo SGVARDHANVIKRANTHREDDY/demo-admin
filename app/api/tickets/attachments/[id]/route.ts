@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/api-guard';
 import { isValidAttachmentId, readStoredAttachmentPayload } from '@/lib/email-attachments';
+import { createSignedSupabaseFileUrl } from '@/lib/supabase/storage';
+import { getDataBackendMode } from '@/lib/supabase/env';
 import { getTicketAttachmentWithPermissionCheck } from '@/lib/tickets';
 
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
@@ -15,9 +17,17 @@ export async function GET(
     return NextResponse.json({ error: 'Invalid attachment identifier.' }, { status: 400 });
   }
 
-  const permCheck = getTicketAttachmentWithPermissionCheck(id, auth.user);
+  const permCheck = await getTicketAttachmentWithPermissionCheck(id, auth.user);
   if (!permCheck.ok) {
     return NextResponse.json({ error: permCheck.error }, { status: permCheck.status });
+  }
+
+  if (req.nextUrl.searchParams.get('signed') === '1' && getDataBackendMode() === 'supabase') {
+    const signedUrl = await createSignedSupabaseFileUrl(id, 120);
+    if (!signedUrl) {
+      return NextResponse.json({ error: 'Attachment binary not found.' }, { status: 404 });
+    }
+    return NextResponse.json({ signedUrl, expiresIn: 120 });
   }
 
   const payload = await readStoredAttachmentPayload(id);

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateEmailTemplateInput } from '@/lib/analytics';
-import { guardMutation, guardRead } from '@/lib/api-guard';
+import { guardMutation, requireStaffAuth } from '@/lib/api-guard';
 import {
   createEmailTemplateOnServer,
   getPublicBuildXState,
@@ -8,15 +8,15 @@ import {
 import type { EmailTemplateCategory } from '@/types/buildx';
 
 export async function GET(req: NextRequest) {
-  const denied = guardRead(req);
-  if (denied) return denied;
+  const auth = await requireStaffAuth(req);
+  if (auth.errorResponse) return auth.errorResponse;
 
-  const state = await getPublicBuildXState();
+  const state = await getPublicBuildXState(auth.user);
   return NextResponse.json({ templates: state.emailTemplates ?? [] });
 }
 
 export async function POST(req: NextRequest) {
-  const denied = guardMutation(req);
+  const denied = await guardMutation(req);
   if (denied) return denied;
 
   try {

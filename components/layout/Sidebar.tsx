@@ -1,31 +1,27 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
-  Award,
-  BarChart3,
-  Building2,
-  CalendarDays,
+  ArrowLeft,
   ChevronDown,
   ChevronRight,
-  FileCheck2,
-  GraduationCap,
   HelpCircle,
-  LayoutDashboard,
-  Mail,
-  Network,
-  ScrollText,
   Settings,
   Sparkles,
-  Ticket,
-  UserCheck,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { NAV_ICON_COMPONENTS } from '@/components/layout/nav-icons';
 import { useBuildX } from '@/context/BuildXContext';
 import { computeDashboardMetrics, countMailboxFolders } from '@/lib/analytics';
+import {
+  EVENT_SUBMENU_ITEMS,
+  getNavigationForRole,
+  TICKET_SUBMENU_ITEMS,
+  type NavBadgeKey,
+} from '@/lib/config/navigation';
 import type { TicketQueueTab } from '@/types/buildx';
 
 interface NavItem {
@@ -34,36 +30,6 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
   badge?: number;
 }
-
-interface TicketSubItem {
-  queue: TicketQueueTab;
-  label: string;
-  href: string;
-}
-
-const TICKET_SUBMENU_ITEMS: TicketSubItem[] = [
-  { queue: 'all', label: 'All Tickets', href: '/tickets?queue=all' },
-  { queue: 'unassigned', label: 'Unassigned Tickets', href: '/tickets?queue=unassigned' },
-  { queue: 'project-reviews', label: 'Project Reviews', href: '/tickets?queue=project-reviews' },
-  { queue: 'student-support', label: 'Student Support', href: '/tickets?queue=student-support' },
-  { queue: 'team-requests', label: 'Team Requests', href: '/tickets?queue=team-requests' },
-  { queue: 'closed-revived', label: 'Closed / Revived Tickets', href: '/tickets?queue=closed-revived' },
-];
-
-interface EventSubItem {
-  key: string;
-  label: string;
-  href: string;
-  superAdminOnly?: boolean;
-}
-
-const EVENT_SUBMENU_ITEMS: EventSubItem[] = [
-  { key: 'all', label: 'All Events', href: '/events' },
-  { key: 'new', label: 'Create Event', href: '/events/new', superAdminOnly: true },
-  { key: 'registrations', label: 'Registrations', href: '/events/registrations' },
-  { key: 'tasks', label: 'Team & Tasks', href: '/events/tasks' },
-  { key: 'certificates', label: 'Certificate Management', href: '/events/certificates' },
-];
 
 function SidebarInner() {
   const {
@@ -108,114 +74,65 @@ function SidebarInner() {
     return 'all';
   })();
 
-  const metrics = computeDashboardMetrics(state);
-  const mailboxCounts = countMailboxFolders(state.mailbox ?? []);
+  const metrics = useMemo(() => computeDashboardMetrics(state), [state]);
+  const mailboxCounts = useMemo(
+    () => countMailboxFolders(state.mailbox ?? []),
+    [state.mailbox],
+  );
   const activeTicketsCount = state.ticketStats
     ? Math.max(0, state.ticketStats.total - state.ticketStats.closed)
     : 0;
   const isStudent = state.currentUser?.role === 'student';
-  const isOrgLead =
-    state.currentUser?.role === 'organization_lead' ||
-    state.currentUser?.role === 'domain_lead';
-  const ownOrgHref = state.currentUser?.organizationId
-    ? `/organizations/${state.currentUser.organizationId}`
-    : '/organizations';
 
   const brandDisplayName =
     state.settings.general.platformName === 'BuildX'
       ? 'Build-X'
       : state.settings.general.platformName;
 
-  const mainMenu: NavItem[] = isStudent
-    ? [
-        {
-          path: '/tickets',
-          label: 'My Support & Tickets',
-          icon: Ticket,
-          badge: activeTicketsCount,
-        },
-        {
-          path: '/projects',
-          label: 'My Projects',
-          icon: FileCheck2,
-        },
-        {
-          path: '/events',
-          label: 'Events & Discovery',
-          icon: CalendarDays,
-        },
-        {
-          path: '/events/registrations',
-          label: 'My Registrations',
-          icon: Ticket,
-        },
-        {
-          path: '/events/certificates',
-          label: 'My Certificates',
-          icon: Award,
-        },
-      ]
-    : isOrgLead
-      ? [
-          { path: '/', label: 'Lead Dashboard', icon: LayoutDashboard },
-          {
-            path: ownOrgHref,
-            label:
-              state.currentUser?.organizationName || 'My Organization',
-            icon: Network,
-          },
-          {
-            path: '/events',
-            label: 'Organization Events',
-            icon: CalendarDays,
-            badge: state.eventStats?.upcomingEvents,
-          },
-        ]
-      : [
-          { path: '/', label: 'Dashboard', icon: LayoutDashboard },
-          { path: '/students', label: 'Students & Accounts', icon: GraduationCap },
-          { path: '/departments', label: 'Departments & HODs', icon: Building2 },
-          { path: '/principals', label: 'Principal Accounts', icon: UserCheck },
-          {
-            path: '/projects',
-            label: 'Project Approvals',
-            icon: FileCheck2,
-            badge: metrics.pendingApprovals,
-          },
-        ];
+  const badgeMap: Record<NavBadgeKey, number | undefined> = useMemo(
+    () => ({
+      pendingApprovals: metrics.pendingApprovals,
+      inboxUnread: mailboxCounts.inboxUnread,
+      activeTickets: activeTicketsCount,
+      organizationsCount: state.organizationsCount,
+      upcomingEvents: state.eventStats?.upcomingEvents,
+    }),
+    [
+      metrics.pendingApprovals,
+      mailboxCounts.inboxUnread,
+      activeTicketsCount,
+      state.organizationsCount,
+      state.eventStats?.upcomingEvents,
+    ],
+  );
 
-  const systemMenu: NavItem[] =
-    isStudent || isOrgLead
-      ? []
-      : [
-          { path: '/reports', label: 'Reports & Analytics', icon: BarChart3 },
-          { path: '/logs', label: 'Audit Logs', icon: ScrollText },
-          {
-            path: '/email',
-            label: 'Email Management',
-            icon: Mail,
-            badge: mailboxCounts.inboxUnread,
-          },
-          {
-            path: '/tickets',
-            label: 'Ticket Management',
-            icon: Ticket,
-            badge: activeTicketsCount,
-          },
-          {
-            path: '/organizations',
-            label: 'Organizations',
-            icon: Network,
-            badge: state.organizationsCount,
-          },
-          {
-            path: '/events',
-            label: 'Event Management',
-            icon: CalendarDays,
-            badge: state.eventStats?.upcomingEvents,
-          },
-          { path: '/settings', label: 'Platform Settings', icon: Settings },
-        ];
+  const { mainMenu, systemMenu } = useMemo(() => {
+    const activeRole = state.currentUser?.role ?? state.activeRolePreview ?? 'super_admin';
+    const roleDef = state.roles.find((r) => r.id === activeRole);
+    const navConfig = getNavigationForRole({
+      role: activeRole,
+      permissions: roleDef?.permissions,
+      organizationId: state.currentUser?.organizationId,
+      organizationName: state.currentUser?.organizationName,
+    });
+    const toNavItem = (item: (typeof navConfig.workspace)[number]): NavItem => ({
+      path: item.path,
+      label: item.label,
+      icon: NAV_ICON_COMPONENTS[item.icon],
+      badge: item.badgeKey ? badgeMap[item.badgeKey] : undefined,
+    });
+    return {
+      mainMenu: navConfig.workspace.map(toNavItem),
+      systemMenu: navConfig.administration.map(toNavItem),
+    };
+  }, [
+    state.currentUser?.role,
+    state.activeRolePreview,
+    state.roles,
+    state.currentUser?.organizationId,
+    state.currentUser?.organizationName,
+    badgeMap,
+  ]);
 
   const isActive = (path: string) => {
     if (path === '/') return route === '/';
@@ -237,7 +154,6 @@ function SidebarInner() {
         >
           <Link
             href="/tickets"
-            prefetch={false}
             onClick={() => {
               setTicketToggle({ scopeKey: 'tickets', open: true });
               setMobileNavOpen(false);
@@ -310,7 +226,6 @@ function SidebarInner() {
                 <li key={sub.queue}>
                   <Link
                     href={sub.href}
-                    prefetch={false}
                     onClick={() => setMobileNavOpen(false)}
                     aria-current={subActive ? 'page' : undefined}
                     className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[12px] transition-colors duration-150 whitespace-nowrap ${
@@ -357,7 +272,6 @@ function SidebarInner() {
         >
           <Link
             href="/events"
-            prefetch={false}
             onClick={() => {
               setEventToggle({ scopeKey: 'events', open: true });
               setMobileNavOpen(false);
@@ -433,7 +347,6 @@ function SidebarInner() {
                 <li key={sub.key}>
                   <Link
                     href={sub.href}
-                    prefetch={false}
                     onClick={() => setMobileNavOpen(false)}
                     aria-current={subActive ? 'page' : undefined}
                     className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[12px] transition-colors duration-150 whitespace-nowrap ${
@@ -474,7 +387,6 @@ function SidebarInner() {
       <li key={item.path}>
         <Link
           href={item.path}
-          prefetch={false}
           onClick={() => setMobileNavOpen(false)}
           aria-current={active ? 'page' : undefined}
           className={`group flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-[13px] transition-colors duration-150 whitespace-nowrap ${
@@ -512,10 +424,9 @@ function SidebarInner() {
   const sidebarContent = (
     <div className="flex h-full min-h-0 w-64 flex-col bg-[#f7faff] text-slate-900">
       {/* Brand */}
-      <div className="flex h-[70px] shrink-0 items-center gap-3 border-b border-slate-200/80 bg-white/80 px-5">
+      <div className="flex h-[70px] shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/80 px-5">
         <Link
           href="/"
-          prefetch={false}
           onClick={() => setMobileNavOpen(false)}
           aria-label={`${brandDisplayName} Console`}
           className="flex min-w-0 items-center gap-2.5"
@@ -533,6 +444,14 @@ function SidebarInner() {
             </span>
           </span>
         </Link>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          aria-label="Close navigation menu"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-blue-50 hover:text-slate-900 lg:hidden cursor-pointer"
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </button>
       </div>
 
       {/* Navigation */}
@@ -588,7 +507,7 @@ function SidebarInner() {
         <SheetContent
           side="left"
           className="w-64 border-slate-200 bg-[#f7faff] p-0 sm:max-w-64"
-          showCloseButton
+          showCloseButton={false}
         >
           <SheetTitle className="sr-only">Navigation menu</SheetTitle>
           {sidebarContent}

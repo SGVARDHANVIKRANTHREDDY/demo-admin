@@ -14,7 +14,7 @@ const ALLOWED_BULK_ACTIONS: BulkMailAction[] = [
 ];
 
 export async function POST(req: NextRequest) {
-  const denied = guardMutation(req);
+  const denied = await guardMutation(req);
   if (denied) return denied;
 
   try {

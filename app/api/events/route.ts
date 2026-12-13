@@ -9,27 +9,59 @@ import {
 } from '@/lib/events';
 import { canCreateOrPublishEvent } from '@/lib/permissions';
 import { sanitizeUserAccountForViewer } from '@/lib/privacy';
+import { listEventsFromSupabase } from '@/lib/queries/events';
+import { listSupabaseActiveAssignees, listSupabaseAllProfiles } from '@/lib/supabase/auth';
+import { getDataBackendMode } from '@/lib/supabase/env';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
-  const events = listEventsForUser(auth.user);
-  const stats = getEventSummaryStatsForUser(auth.user);
-  const assignableAdmins =
+  if (getDataBackendMode() === 'supabase') {
+    const events = await listEventsFromSupabase(auth.user);
+    const today = new Date().toISOString().slice(0, 10);
+    const stats = {
+      totalEvents: events.length,
+      upcomingEvents: events.filter(
+        (e) => (e.status === 'Published' || e.status === 'Ongoing') && e.eventDate >= today,
+      ).length,
+      publishedEvents: events.filter((e) => e.status === 'Published').length,
+      activeRegistrations: events.reduce((acc, e) => acc + (e.registrationCount ?? 0), 0),
+      completedEvents: events.filter((e) => e.status === 'Completed').length,
+      cancelledEvents: events.filter((e) => e.status === 'Cancelled').length,
+      openTasks: 0,
+      overdueTasks: 0,
+      certificatesIssued: events.reduce((acc, e) => acc + (e.certificatesIssuedCount ?? 0), 0),
+    };
+    const canPickAssignees =
+      auth.user.role === 'super_admin' ||
+      auth.user.role === 'admin' ||
+      auth.user.role === 'organization_lead';
+    const assignableAdmins = canPickAssignees
+      ? (await listSupabaseActiveAssignees()).map((u) => sanitizeUserAccountForViewer(u, auth.user))
+      : [];
+    const assignableCoordinators = canPickAssignees
+      ? (await listSupabaseAllProfiles())
+          .filter((u) => u.active && u.role !== 'student')
+          .map((u) => sanitizeUserAccountForViewer(u, auth.user))
+      : [];
+    return NextResponse.json({ events, stats, assignableAdmins, assignableCoordinators });
+  }
+
+  const events = await listEventsForUser(auth.user);
+  const stats = await getEventSummaryStatsForUser(auth.user);
+  const canPick =
     auth.user.role === 'super_admin' ||
     auth.user.role === 'admin' ||
-    auth.user.role === 'organization_lead'
-      ? listActiveAssignees().map((u) => sanitizeUserAccountForViewer(u, auth.user))
-      : [];
-  const assignableCoordinators =
-    auth.user.role === 'super_admin' ||
-    auth.user.role === 'admin' ||
-    auth.user.role === 'organization_lead'
-      ? listAssignableEventCoordinators().map((u) => sanitizeUserAccountForViewer(u, auth.user))
-      : [];
+    auth.user.role === 'organization_lead';
+  const assignableAdmins = canPick
+    ? (await listActiveAssignees()).map((u) => sanitizeUserAccountForViewer(u, auth.user))
+    : [];
+  const assignableCoordinators = canPick
+    ? (await listAssignableEventCoordinators()).map((u) => sanitizeUserAccountForViewer(u, auth.user))
+    : [];
 
   return NextResponse.json({
     events,
@@ -40,7 +72,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   try {

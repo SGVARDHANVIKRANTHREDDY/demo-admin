@@ -635,7 +635,7 @@ export interface TicketSummaryStats {
 }
 
 export interface StorageHealthInfo {
-  engine: 'sqlite';
+  engine: 'sqlite' | 'supabase';
   dbPath: string;
   isDurable: boolean;
   warning?: string;

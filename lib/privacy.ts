@@ -1,5 +1,3 @@
-import crypto from 'node:crypto';
-import { getDb } from '@/lib/db';
 import type {
   EventRegistration,
   OrganizationDetailBundle,
@@ -10,16 +8,6 @@ import type {
   TicketRecord,
   UserAccount,
 } from '@/types/buildx';
-
-function nowStamp(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  const hh = String(now.getHours()).padStart(2, '0');
-  const mm = String(now.getMinutes()).padStart(2, '0');
-  return `${y}-${m}-${d} ${hh}:${mm}`;
-}
 
 export function canViewAllContactNumbers(viewer?: UserAccount | null): boolean {
   return Boolean(viewer?.active && viewer.role === 'super_admin');
@@ -44,35 +32,18 @@ export function canViewSupportTicketContactNumber(
   return false;
 }
 
+/**
+ * Contact access logging is enforced in PostgreSQL via RLS / get_authorized_ticket_contact RPC
+ * and server-side Supabase ticket actions. Retained as an interface hook.
+ */
 export function recordAuthorizedSupportContactAccess(
-  viewer: UserAccount,
-  ticket: TicketRecord,
-  context = 'support_ticket_detail',
+  _viewer: UserAccount,
+  _ticket: TicketRecord,
+  _context = 'support_ticket_detail',
 ): void {
-  if (!ticket.contactInfo || viewer.role === 'super_admin' || viewer.role === 'student') {
-    return;
-  }
-  try {
-    const db = getDb();
-    db.prepare(
-      `INSERT INTO contact_access_logs (
-         id, viewer_user_id, viewer_name, viewer_role,
-         target_student_id, target_student_email, ticket_id, context, accessed_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      `cal-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-      viewer.id,
-      viewer.name,
-      viewer.role,
-      ticket.studentId ?? ticket.requesterId ?? null,
-      ticket.requesterEmail,
-      ticket.id,
-      context,
-      nowStamp(),
-    );
-  } catch {
-    // Non-fatal logging fallback
-  }
+  void _viewer;
+  void _ticket;
+  void _context;
 }
 
 export function sanitizeUserAccountForViewer(

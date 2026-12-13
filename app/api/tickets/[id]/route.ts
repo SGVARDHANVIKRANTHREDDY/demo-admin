@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/api-guard';
 import { listActiveAssignees } from '@/lib/auth';
+import { getTicketDetailFromSupabase } from '@/lib/queries/tickets';
 import { getPublicBuildXState } from '@/lib/server-store';
+import { listSupabaseActiveAssignees } from '@/lib/supabase/auth';
+import { getDataBackendMode } from '@/lib/supabase/env';
 import {
   getTicketDetailBundleForUser,
   updateTicketPriorityOnServer,
@@ -16,17 +19,27 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
   const { id } = await context.params;
 
-  const res = getTicketDetailBundleForUser(id, auth.user);
+  if (getDataBackendMode() === 'supabase') {
+    const bundle = await getTicketDetailFromSupabase(id, auth.user);
+    if (!bundle) {
+      return NextResponse.json({ error: 'Ticket not found or forbidden.' }, { status: 404 });
+    }
+    const assignees =
+      auth.user.role === 'super_admin' ? await listSupabaseActiveAssignees() : [];
+    return NextResponse.json({ bundle, assignees });
+  }
+
+  const res = await getTicketDetailBundleForUser(id, auth.user);
   if (res.status !== 200) {
     return NextResponse.json({ error: res.error }, { status: res.status });
   }
 
   const assignees =
-    auth.user.role === 'super_admin' ? listActiveAssignees() : [];
+    auth.user.role === 'super_admin' ? await listActiveAssignees() : [];
 
   return NextResponse.json({ bundle: res.bundle, assignees });
 }
@@ -35,7 +48,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
   const { id } = await context.params;
 
@@ -66,7 +79,7 @@ export async function PATCH(
       }
     }
 
-    const detail = getTicketDetailBundleForUser(id, auth.user);
+    const detail = await getTicketDetailBundleForUser(id, auth.user);
     if (detail.status !== 200) {
       return NextResponse.json({ error: detail.error }, { status: detail.status });
     }

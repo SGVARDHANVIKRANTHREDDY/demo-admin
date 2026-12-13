@@ -11,11 +11,11 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
-  const accessibleIds = new Set(listCertificatesForUser(auth.user).map((c) => c.id));
+  const accessibleIds = new Set((await listCertificatesForUser(auth.user)).map((c) => c.id));
   if (!accessibleIds.has(id)) {
     return NextResponse.json({ error: 'Certificate not found or access denied.' }, { status: 404 });
   }

@@ -2,16 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/api-guard';
 import { retryFailedEmailBatchItems } from '@/lib/email-batches';
 import { userHasPermission } from '@/lib/permissions';
-import { INITIAL_BUILDX_STATE } from '@/lib/seedData';
+import { SYSTEM_ROLES } from '@/lib/config/platform';
 
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
+  const auth = await requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
   if (auth.errorResponse) return auth.errorResponse;
 
-  if (!userHasPermission(INITIAL_BUILDX_STATE.roles, auth.user, 'email:send')) {
+  if (!userHasPermission(SYSTEM_ROLES, auth.user, 'email:send')) {
     return NextResponse.json({ error: 'Permission email:send is required.' }, { status: 403 });
   }
 

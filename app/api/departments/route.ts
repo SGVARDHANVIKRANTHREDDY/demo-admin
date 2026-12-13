@@ -1,19 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateDepartmentInput } from '@/lib/analytics';
-import { guardMutation, guardRead } from '@/lib/api-guard';
+import { guardMutation, requireStaffAuth } from '@/lib/api-guard';
 import { createDepartmentRecord, getPublicBuildXState } from '@/lib/server-store';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const denied = guardRead(req);
-  if (denied) return denied;
-  const state = await getPublicBuildXState();
+  const auth = await requireStaffAuth(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  const state = await getPublicBuildXState(auth.user);
   return NextResponse.json({ departments: state.departments });
 }
 
 export async function POST(req: NextRequest) {
-  const denied = guardMutation(req);
+  const denied = await guardMutation(req);
   if (denied) return denied;
 
   try {

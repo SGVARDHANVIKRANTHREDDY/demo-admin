@@ -71,7 +71,7 @@ import {
   StatusTag,
   SummaryStatCard,
 } from '@/components/common/UiPrimitives';
-import type { AccountStatus, Student, UserAccount } from '@/types/buildx';
+import type { AccountStatus, RoleId, Student, UserAccount } from '@/types/buildx';
 
 const PAGE_SIZE = 10;
 
@@ -82,6 +82,8 @@ const ROLE_LABEL: Record<string, string> = {
   admin: 'Platform Admin',
   principal: 'Principal',
   hod: 'Department HOD',
+  organization_lead: 'Organization Lead',
+  domain_lead: 'Domain Lead',
   student: 'Student',
 };
 
@@ -113,7 +115,20 @@ export function StudentsPage() {
 
   const [staffAccounts, setStaffAccounts] = useState<UserAccount[]>([]);
   const [staffLoaded, setStaffLoaded] = useState(false);
+  const [provisionOpen, setProvisionOpen] = useState(false);
+  const [provisioning, setProvisioning] = useState(false);
+  const [provisionForm, setProvisionForm] = useState({
+    name: '',
+    email: '',
+    role: 'admin' as RoleId,
+    title: '',
+    departmentCode: 'none',
+    phone: '',
+    sendInvite: true,
+  });
+  const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const loadingStaff = activeTab === 'admins' && !staffLoaded;
+  const isSuperAdmin = state.currentUser?.role === 'super_admin';
 
   const [formState, setFormState] = useState({
     name: '',
@@ -129,7 +144,7 @@ export function StudentsPage() {
   useEffect(() => {
     if (activeTab !== 'admins' || staffLoaded) return;
     let active = true;
-    fetch('/api/auth/accounts?mode=signin', { cache: 'no-store' })
+    fetch('/api/auth/accounts?mode=all', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { accounts: [] }))
       .then((data: { accounts?: UserAccount[] }) => {
         if (!active) return;
@@ -144,6 +159,90 @@ export function StudentsPage() {
       active = false;
     };
   }, [activeTab, staffLoaded]);
+
+  const handleProvisionAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProvisioning(true);
+    try {
+      const res = await fetch('/api/auth/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: provisionForm.name.trim(),
+          email: provisionForm.email.trim(),
+          role: provisionForm.role,
+          title: provisionForm.title.trim() || undefined,
+          departmentCode:
+            provisionForm.departmentCode !== 'none' ? provisionForm.departmentCode : undefined,
+          phone: provisionForm.phone.trim() || undefined,
+          sendInvite: provisionForm.sendInvite,
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        account?: UserAccount;
+        inviteNote?: string;
+      };
+      if (!res.ok) {
+        showToast(data.error ?? 'Failed to provision account.', 'error');
+        return;
+      }
+      showToast(
+        data.inviteNote
+          ? `Provisioned ${data.account?.name ?? 'account'}: ${data.inviteNote}`
+          : `Provisioned ${data.account?.name ?? 'account'}.`,
+      );
+      setProvisionOpen(false);
+      setProvisionForm({
+        name: '',
+        email: '',
+        role: 'admin',
+        title: '',
+        departmentCode: 'none',
+        phone: '',
+        sendInvite: true,
+      });
+      setStaffLoaded(false);
+    } catch {
+      showToast('Network error while provisioning account.', 'error');
+    } finally {
+      setProvisioning(false);
+    }
+  };
+
+  const handleAccountLifecycle = async (
+    account: UserAccount,
+    action: 'toggle_active' | 'send_invite' | 'send_password_reset',
+  ) => {
+    setLifecycleBusy(true);
+    try {
+      const res = await fetch('/api/auth/accounts', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: account.id, action }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        account?: UserAccount;
+        note?: string;
+      };
+      if (!res.ok) {
+        showToast(data.error ?? 'Account update failed.', 'error');
+        return;
+      }
+      if (data.account) {
+        setDrawerStaff(data.account);
+        setStaffAccounts((prev) =>
+          prev.map((item) => (item.id === data.account!.id ? data.account! : item)),
+        );
+      }
+      showToast(data.note ?? 'Account updated.');
+    } catch {
+      showToast('Network error updating account.', 'error');
+    } finally {
+      setLifecycleBusy(false);
+    }
+  };
 
   const statusCounts = useMemo(
     () => countStudentStatuses(state.students),
@@ -327,6 +426,17 @@ export function StudentsPage() {
               <Download className="h-3.5 w-3.5" />
               Export CSV
             </Button>
+            {isSuperAdmin && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setProvisionOpen(true)}
+                className="gap-2 bg-white text-xs"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Provision Account
+              </Button>
+            )}
             <Button type="button" onClick={openAddModal} className="gap-2 text-xs">
               <Plus className="h-3.5 w-3.5" />
               Add Student
@@ -1149,10 +1259,180 @@ export function StudentsPage() {
                   </dd>
                 </div>
               </dl>
+
+              {isSuperAdmin && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={lifecycleBusy}
+                      onClick={() => void handleAccountLifecycle(drawerStaff, 'send_invite')}
+                      className="flex-1 text-xs"
+                    >
+                      Send Auth Invite
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={lifecycleBusy}
+                      onClick={() => void handleAccountLifecycle(drawerStaff, 'send_password_reset')}
+                      className="flex-1 text-xs"
+                    >
+                      Reset Password
+                    </Button>
+                  </div>
+                  <Button
+                    type="button"
+                    variant={drawerStaff.active ? 'outline' : 'default'}
+                    disabled={lifecycleBusy}
+                    onClick={() => void handleAccountLifecycle(drawerStaff, 'toggle_active')}
+                    className="w-full text-xs"
+                  >
+                    {drawerStaff.active ? 'Deactivate Account' : 'Reactivate Account'}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </SheetContent>
       </Sheet>
+
+      {/* Provision Institutional Account Modal (Super Admin Only) */}
+      <Dialog open={provisionOpen} onOpenChange={setProvisionOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-display text-base">
+              Provision Institutional Account
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Pre-provision an institutional profile across any BuildX role and optionally dispatch a Supabase Auth email invitation.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleProvisionAccount} className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="prov-name" className="text-xs">
+                  Full Name
+                </Label>
+                <Input
+                  id="prov-name"
+                  required
+                  value={provisionForm.name}
+                  onChange={(e) => setProvisionForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="Dr. Surya"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="prov-email" className="text-xs">
+                  Institutional Email
+                </Label>
+                <Input
+                  id="prov-email"
+                  type="email"
+                  required
+                  value={provisionForm.email}
+                  onChange={(e) => setProvisionForm((f) => ({ ...f, email: e.target.value }))}
+                  placeholder="surya@buildx.edu"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="prov-role" className="text-xs">
+                  Role
+                </Label>
+                <Select
+                  value={provisionForm.role}
+                  onValueChange={(v) => v && setProvisionForm((f) => ({ ...f, role: v as RoleId }))}
+                >
+                  <SelectTrigger id="prov-role" className="w-full text-xs">
+                    <SelectValue>{ROLE_LABEL[provisionForm.role] ?? provisionForm.role}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="super_admin">Super Admin</SelectItem>
+                    <SelectItem value="admin">Platform Admin</SelectItem>
+                    <SelectItem value="principal">Principal</SelectItem>
+                    <SelectItem value="hod">Department HOD</SelectItem>
+                    <SelectItem value="organization_lead">Organization Lead</SelectItem>
+                    <SelectItem value="domain_lead">Domain Lead</SelectItem>
+                    <SelectItem value="student">Student</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="prov-dept" className="text-xs">
+                  Department Scope
+                </Label>
+                <Select
+                  value={provisionForm.departmentCode}
+                  onValueChange={(v) =>
+                    v && setProvisionForm((f) => ({ ...f, departmentCode: v }))
+                  }
+                >
+                  <SelectTrigger id="prov-dept" className="w-full text-xs">
+                    <SelectValue>
+                      {provisionForm.departmentCode === 'none'
+                        ? 'Institution-wide'
+                        : provisionForm.departmentCode}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Institution-wide</SelectItem>
+                    {state.departments.map((d) => (
+                      <SelectItem key={d.id} value={d.code}>
+                        {d.code} — {d.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="prov-title" className="text-xs">
+                  Designation / Title
+                </Label>
+                <Input
+                  id="prov-title"
+                  value={provisionForm.title}
+                  onChange={(e) => setProvisionForm((f) => ({ ...f, title: e.target.value }))}
+                  placeholder="Optional title"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="prov-phone" className="text-xs">
+                  Contact Number
+                </Label>
+                <Input
+                  id="prov-phone"
+                  value={provisionForm.phone}
+                  onChange={(e) => setProvisionForm((f) => ({ ...f, phone: e.target.value }))}
+                  placeholder="+91 ..."
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-slate-700">
+              <Checkbox
+                checked={provisionForm.sendInvite}
+                onCheckedChange={(c) =>
+                  setProvisionForm((f) => ({ ...f, sendInvite: Boolean(c) }))
+                }
+              />
+              Dispatch Supabase Auth email invitation / activation link
+            </label>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setProvisionOpen(false)}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={provisioning} className="text-xs">
+                {provisioning ? 'Provisioning…' : 'Provision Account'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -8,7 +8,7 @@ export async function GET(
   context: { params: Promise<{ code: string }> },
 ) {
   const { code } = await context.params;
-  const record = getPublicCertificateVerification(code);
+  const record = await getPublicCertificateVerification(code);
   if (!record) {
     return NextResponse.json(
       { valid: false, error: 'Certificate ID not found in BuildX Verification Registry.' },

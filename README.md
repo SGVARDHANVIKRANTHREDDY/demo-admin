@@ -1,20 +1,18 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# BuildX Admin Console
 
-# Run and deploy your AI Studio app
-
-This contains everything you need to run your app locally.
-
-View your app in AI Studio: https://ai.studio/apps/a71fbf5a-fb48-4042-b524-3499d0911ec2
+Institutional administration portal for BuildX (`demo-admin`), built with Next.js App Router, React 19, TypeScript, Tailwind CSS v4, and Supabase PostgreSQL + Supabase Auth.
 
 ## Run Locally
 
-**Prerequisites:**  Node.js
-
+**Prerequisites:** Node.js 24+
 
 1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+   ```bash
+   npm install
+   ```
+2. Configure environment variables by copying `.env.example` to `.env.local` and adding your `BuildX-admin` Supabase credentials (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, server-only `SUPABASE_SERVICE_ROLE_KEY`).
+   - Full database migration, RLS, and SQLite import instructions are in [SUPABASE_INTEGRATION.md](./SUPABASE_INTEGRATION.md).
+3. Run the development server:
+   ```bash
+   npm run dev
+   ```

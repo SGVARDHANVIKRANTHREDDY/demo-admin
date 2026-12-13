@@ -12,7 +12,7 @@ export default async function PublicVerifyCertificatePage({
 }) {
   const { code } = await params;
   const decodedCode = decodeURIComponent(code);
-  const record = getPublicCertificateVerification(decodedCode);
+  const record = await getPublicCertificateVerification(decodedCode);
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#f4f7fc] px-4 py-12">

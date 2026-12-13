@@ -14,10 +14,10 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
   const { id } = await context.params;
-  const template = getCertificateTemplateById(id);
+  const template = await getCertificateTemplateById(id);
   if (!template) {
     return NextResponse.json({ error: 'Template not found.' }, { status: 404 });
   }
@@ -28,7 +28,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   if (!canManageCertificateTemplates(auth.user)) {
@@ -64,7 +64,7 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   if (!canManageCertificateTemplates(auth.user)) {
@@ -72,7 +72,7 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const deleted = deleteCertificateTemplate(id, auth.user);
+  const deleted = await deleteCertificateTemplate(id, auth.user);
   if (!deleted) {
     return NextResponse.json({ error: 'Template not found.' }, { status: 404 });
   }

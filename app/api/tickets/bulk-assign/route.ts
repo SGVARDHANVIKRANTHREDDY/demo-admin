@@ -4,7 +4,7 @@ import { getPublicBuildXState } from '@/lib/server-store';
 import { bulkAssignTicketsOnServer } from '@/lib/tickets';
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, {
+  const auth = await requireAuth(req, {
     requireOrigin: true,
     allowedRoles: ['super_admin'],
   });

@@ -294,7 +294,7 @@ function ComposeMailDialog({
               <Input
                 id="compose-to-input"
                 type="text"
-                placeholder="Type email address(es), e.g. principal@buildx.edu, charan10@student.buildx.edu"
+                placeholder="Enter recipient email address(es), separated by commas or Enter"
                 value={recipientEntry}
                 onChange={(e) => {
                   setRecipientEntry(e.target.value);

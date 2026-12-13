@@ -12,7 +12,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
@@ -34,7 +34,7 @@ export async function POST(
       req.nextUrl.origin,
       auth.user,
     );
-    const bundle = getOrganizationBundle(id, auth.user);
+    const bundle = await getOrganizationBundle(id, auth.user);
     return NextResponse.json({ ...result, bundle }, { status: 201 });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to send invitation.';

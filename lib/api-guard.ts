@@ -1,47 +1,43 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { readSessionFromRequest, verifyRequestOrigin } from '@/lib/auth';
-import type { RoleId, UserAccount } from '@/types/buildx';
+import { readSessionFromRequestAsync, verifyRequestOrigin } from '@/lib/auth';
+import { SYSTEM_ROLES } from '@/lib/config/platform';
+import { userHasPermission } from '@/lib/permissions';
+import { SupabaseConfigError } from '@/lib/supabase/env';
+import type { PermissionScope, RoleId, UserAccount } from '@/types/buildx';
 
-export function guardMutation(req: NextRequest): NextResponse | null {
-  if (!verifyRequestOrigin(req)) {
-    return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 });
-  }
-  const session = readSessionFromRequest(req);
-  if (session.signedOut || !session.user) {
-    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
-  }
-  if (
-    session.user.role === 'student' ||
-    session.user.role === 'organization_lead' ||
-    session.user.role === 'domain_lead'
-  ) {
-    return NextResponse.json({ error: 'Insufficient permissions.' }, { status: 403 });
-  }
-  return null;
+const DEFAULT_ADMIN_ROLES: RoleId[] = ['super_admin', 'admin'];
+
+export async function guardMutation(
+  req: NextRequest,
+  options?: { allowedRoles?: RoleId[]; requiredPermission?: PermissionScope },
+): Promise<NextResponse | null> {
+  const auth = await requireAuth(req, {
+    requireOrigin: true,
+    allowedRoles: options?.allowedRoles ?? DEFAULT_ADMIN_ROLES,
+    requiredPermission: options?.requiredPermission,
+  });
+  return auth.errorResponse;
 }
 
-export function guardRead(req: NextRequest): NextResponse | null {
-  const session = readSessionFromRequest(req);
-  if (session.signedOut || !session.user) {
-    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
-  }
-  if (
-    session.user.role === 'student' ||
-    session.user.role === 'organization_lead' ||
-    session.user.role === 'domain_lead'
-  ) {
-    return NextResponse.json({ error: 'Insufficient permissions.' }, { status: 403 });
-  }
-  return null;
+export async function guardRead(
+  req: NextRequest,
+  options?: { allowedRoles?: RoleId[]; requiredPermission?: PermissionScope },
+): Promise<NextResponse | null> {
+  const auth = await requireAuth(req, {
+    allowedRoles: options?.allowedRoles ?? DEFAULT_ADMIN_ROLES,
+    requiredPermission: options?.requiredPermission,
+  });
+  return auth.errorResponse;
 }
 
-export function requireAuth(
+export async function requireAuth(
   req: NextRequest,
   options?: {
     requireOrigin?: boolean;
     allowedRoles?: RoleId[];
+    requiredPermission?: PermissionScope;
   },
-): { user: UserAccount; errorResponse: null } | { user: null; errorResponse: NextResponse } {
+): Promise<{ user: UserAccount; errorResponse: null } | { user: null; errorResponse: NextResponse }> {
   if (options?.requireOrigin && !verifyRequestOrigin(req)) {
     return {
       user: null,
@@ -49,7 +45,21 @@ export function requireAuth(
     };
   }
 
-  const session = readSessionFromRequest(req);
+  let session: Awaited<ReturnType<typeof readSessionFromRequestAsync>>;
+  try {
+    session = await readSessionFromRequestAsync(req);
+  } catch (err) {
+    if (err instanceof SupabaseConfigError) {
+      return {
+        user: null,
+        errorResponse: NextResponse.json(
+          { error: err.message, missingVars: err.missingVars, backendMode: 'supabase' },
+          { status: 503 },
+        ),
+      };
+    }
+    throw err;
+  }
   if (session.signedOut || !session.user) {
     return {
       user: null,
@@ -67,15 +77,29 @@ export function requireAuth(
     };
   }
 
+  if (
+    options?.requiredPermission &&
+    session.user.role !== 'super_admin' &&
+    !userHasPermission(SYSTEM_ROLES, session.user, options.requiredPermission)
+  ) {
+    return {
+      user: null,
+      errorResponse: NextResponse.json(
+        { error: 'Insufficient role permissions for this operation.' },
+        { status: 403 },
+      ),
+    };
+  }
+
   return { user: session.user, errorResponse: null };
 }
 
-export function requireStaffAuth(
+export async function requireStaffAuth(
   req: NextRequest,
-  options?: { requireOrigin?: boolean },
+  options?: { requireOrigin?: boolean; allowedRoles?: RoleId[] },
 ) {
   return requireAuth(req, {
     requireOrigin: options?.requireOrigin,
-    allowedRoles: ['super_admin', 'admin', 'principal', 'hod'],
+    allowedRoles: options?.allowedRoles ?? ['super_admin', 'admin', 'principal', 'hod'],
   });
 }

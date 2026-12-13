@@ -6,7 +6,7 @@ import { parseSpreadsheetBuffer } from '@/lib/spreadsheet-engine';
 const MAX_SPREADSHEET_BYTES = 20 * 1024 * 1024;
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
   if (!canManageImports(auth.user)) {
     return NextResponse.json({ error: 'Insufficient permissions to import spreadsheets.' }, { status: 403 });

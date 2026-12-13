@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateSmtpSettingsInput } from '@/lib/analytics';
-import { guardMutation } from '@/lib/api-guard';
+import { requireAuth } from '@/lib/api-guard';
 import { updatePlatformSettingsSection } from '@/lib/server-store';
 import type { PlatformSettings } from '@/types/buildx';
 
 export async function PATCH(req: NextRequest) {
-  const denied = guardMutation(req);
-  if (denied) return denied;
+  const auth = await requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin'] });
+  if (auth.errorResponse) return auth.errorResponse;
 
   try {
     const body = (await req.json()) as {

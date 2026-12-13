@@ -14,6 +14,8 @@ import {
   canSubmitOrganizationChanges,
   canViewOrganization,
 } from '@/lib/permissions';
+import { getOrganizationBundleFromSupabase } from '@/lib/queries/organizations';
+import { getDataBackendMode } from '@/lib/supabase/env';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +23,7 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
@@ -32,7 +34,10 @@ export async function GET(
     );
   }
 
-  const bundle = getOrganizationBundle(id, auth.user);
+  const bundle =
+    getDataBackendMode() === 'supabase'
+      ? await getOrganizationBundleFromSupabase(id, auth.user)
+      : await getOrganizationBundle(id, auth.user);
   if (!bundle) {
     return NextResponse.json({ error: 'Organization not found.' }, { status: 404 });
   }
@@ -43,7 +48,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
@@ -73,7 +78,10 @@ export async function PATCH(
         auth.user,
         { asDraft: Boolean(body.asDraft) },
       );
-      const bundle = getOrganizationBundle(id, auth.user);
+      const bundle =
+    getDataBackendMode() === 'supabase'
+      ? await getOrganizationBundleFromSupabase(id, auth.user)
+      : await getOrganizationBundle(id, auth.user);
       return NextResponse.json({ ...result, bundle });
     }
 
@@ -81,7 +89,10 @@ export async function PATCH(
       ? (body.patch as Partial<CreateOrUpdateOrganizationInput>)
       : (body as Partial<CreateOrUpdateOrganizationInput>);
     const result = await updateOrganizationRecord(id, orgPatch, auth.user);
-    const bundle = getOrganizationBundle(id, auth.user);
+    const bundle =
+    getDataBackendMode() === 'supabase'
+      ? await getOrganizationBundleFromSupabase(id, auth.user)
+      : await getOrganizationBundle(id, auth.user);
     return NextResponse.json({ ...result, bundle });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to update organization.';
@@ -94,7 +105,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
@@ -113,7 +124,10 @@ export async function POST(
     const result = await addOrSubmitOrganizationMember(id, body, auth.user, {
       asDraft: Boolean(body.asDraft),
     });
-    const bundle = getOrganizationBundle(id, auth.user);
+    const bundle =
+    getDataBackendMode() === 'supabase'
+      ? await getOrganizationBundleFromSupabase(id, auth.user)
+      : await getOrganizationBundle(id, auth.user);
     return NextResponse.json({ ...result, bundle }, { status: 201 });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to add member.';
@@ -126,7 +140,7 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
@@ -147,7 +161,10 @@ export async function DELETE(
 
   try {
     const result = await removeOrSubmitOrganizationMember(id, memberId, auth.user);
-    const bundle = getOrganizationBundle(id, auth.user);
+    const bundle =
+    getDataBackendMode() === 'supabase'
+      ? await getOrganizationBundleFromSupabase(id, auth.user)
+      : await getOrganizationBundle(id, auth.user);
     return NextResponse.json({ ...result, bundle });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to remove member.';

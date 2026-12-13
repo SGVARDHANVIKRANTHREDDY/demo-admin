@@ -1,22 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { guardMutation, guardRead } from '@/lib/api-guard';
+import { requireAuth } from '@/lib/api-guard';
 import {
   deleteStoredAttachmentIfUnused,
   isValidAttachmentId,
   readStoredAttachmentPayload,
 } from '@/lib/email-attachments';
 import { getPublicBuildXState } from '@/lib/server-store';
+import { createSignedSupabaseFileUrl } from '@/lib/supabase/storage';
 
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = guardRead(req);
-  if (denied) return denied;
+  const auth = await requireAuth(req, { allowedRoles: ['super_admin', 'admin'] });
+  if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
   if (!isValidAttachmentId(id)) {
     return NextResponse.json({ error: 'Invalid attachment identifier.' }, { status: 400 });
+  }
+
+  if (req.nextUrl.searchParams.get('signed') === '1') {
+    const signedUrl = await createSignedSupabaseFileUrl(id, 120);
+    if (!signedUrl) {
+      return NextResponse.json({ error: 'Attachment not found.' }, { status: 404 });
+    }
+    return NextResponse.json({ signedUrl, expiresIn: 120 });
   }
 
   const payload = await readStoredAttachmentPayload(id);
@@ -42,15 +51,15 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = guardMutation(req);
-  if (denied) return denied;
+  const auth = await requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
+  if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
   if (!isValidAttachmentId(id)) {
     return NextResponse.json({ error: 'Invalid attachment identifier.' }, { status: 400 });
   }
 
-  const state = await getPublicBuildXState();
+  const state = await getPublicBuildXState(auth.user);
   const referencedInMail = (state.mailbox ?? []).some((m) =>
     m.attachments?.some((a) => a.id === id),
   );

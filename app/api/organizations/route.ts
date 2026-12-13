@@ -6,15 +6,20 @@ import {
   type CreateOrUpdateOrganizationInput,
 } from '@/lib/organizations';
 import { canCreateOrganization } from '@/lib/permissions';
+import { listOrganizationsFromSupabase } from '@/lib/queries/organizations';
+import { getDataBackendMode } from '@/lib/supabase/env';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
   try {
-    const organizations = listOrganizations(auth.user);
+    const organizations =
+      getDataBackendMode() === 'supabase'
+        ? await listOrganizationsFromSupabase(auth.user)
+        : await listOrganizations(auth.user);
     return NextResponse.json({ organizations });
   } catch (err) {
     const message =
@@ -24,7 +29,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   if (!canCreateOrganization(auth.user)) {

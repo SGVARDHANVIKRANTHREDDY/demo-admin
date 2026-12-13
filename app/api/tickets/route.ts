@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/api-guard';
 import { listActiveAssignees } from '@/lib/auth';
-import { resolveDatabaseLocation } from '@/lib/db';
 import { resolveVerifiedAttachmentsOnServer } from '@/lib/email-attachments';
 import { getPublicBuildXState } from '@/lib/server-store';
 import { createTicketOnServer, listTicketsForUser } from '@/lib/tickets';
@@ -19,7 +18,7 @@ import type {
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
   const { searchParams } = req.nextUrl;
@@ -39,7 +38,7 @@ export async function GET(req: NextRequest) {
     | 'Closed'
     | 'Reopened';
 
-  const result = listTicketsForUser(auth.user, {
+  const result = await listTicketsForUser(auth.user, {
     queue,
     query,
     ticketType,
@@ -56,20 +55,21 @@ export async function GET(req: NextRequest) {
 
   const assignees =
     auth.user.role === 'super_admin' || auth.user.role === 'admin'
-      ? listActiveAssignees()
+      ? await listActiveAssignees()
       : [];
+  const state = await getPublicBuildXState(auth.user);
 
   return NextResponse.json({
     tickets: result.tickets,
     stats: result.stats,
     visibleTotal: result.visibleTotal,
     assignees,
-    storageHealth: resolveDatabaseLocation(),
+    storageHealth: state.storageHealth,
   });
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   try {

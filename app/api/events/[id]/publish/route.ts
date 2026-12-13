@@ -7,12 +7,12 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   try {
     const { id } = await context.params;
-    const existing = getEventById(id);
+    const existing = await getEventById(id);
     if (!existing) {
       return NextResponse.json({ error: 'Event not found.' }, { status: 404 });
     }

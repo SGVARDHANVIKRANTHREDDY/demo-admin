@@ -11,17 +11,17 @@ import type { BulkMailColumnConfigField } from '@/types/buildx';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
   if (!canManageImports(auth.user)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
-  const templates = listBulkMailColumnTemplates();
+  const templates = await listBulkMailColumnTemplates();
   return NextResponse.json({ templates });
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
   if (!canManageImports(auth.user)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
       description?: string;
       columns?: BulkMailColumnConfigField[];
     };
-    const template = saveBulkMailColumnTemplate(
+    const template = await saveBulkMailColumnTemplate(
       {
         id: body.id,
         name: body.name ?? '',
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
   if (!canManageImports(auth.user)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -61,7 +61,7 @@ export async function DELETE(req: NextRequest) {
   if (!id) {
     return NextResponse.json({ error: 'id query parameter is required.' }, { status: 400 });
   }
-  const deleted = deleteBulkMailColumnTemplate(id);
+  const deleted = await deleteBulkMailColumnTemplate(id);
   if (!deleted) {
     return NextResponse.json({ error: 'Column template not found.' }, { status: 404 });
   }

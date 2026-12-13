@@ -159,6 +159,7 @@ export async function extractPptxSlideBackground(
       fileName: `${baseName}-slide1.${chosenExt}`,
       mimeType: chosenExt === 'png' ? 'image/png' : 'image/jpeg',
       buffer: chosenBuffer,
+      assetKind: 'cert_background',
     });
     return {
       extractedAssetId: saved.id,

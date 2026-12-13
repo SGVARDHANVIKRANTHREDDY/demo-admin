@@ -1,19 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validatePrincipalInput } from '@/lib/analytics';
-import { requireStaffAuth } from '@/lib/api-guard';
+import { requireAuth } from '@/lib/api-guard';
 import { createPrincipalRecord, getPublicBuildXState } from '@/lib/server-store';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireStaffAuth(req);
+  const auth = await requireAuth(req, { allowedRoles: ['super_admin', 'admin', 'principal'] });
   if (auth.errorResponse) return auth.errorResponse;
   const state = await getPublicBuildXState(auth.user);
   return NextResponse.json({ principals: state.principals });
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireStaffAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin'] });
   if (auth.errorResponse) return auth.errorResponse;
 
   try {

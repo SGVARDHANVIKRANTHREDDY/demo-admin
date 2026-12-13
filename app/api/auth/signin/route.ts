@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { attachSessionCookie, verifyRequestOrigin } from '@/lib/auth';
-import { getPublicBuildXState, verifySignInPassword } from '@/lib/server-store';
+import { verifyRequestOrigin } from '@/lib/auth';
+import { getPublicBuildXState } from '@/lib/server-store';
+import { signInWithSupabasePassword } from '@/lib/supabase/auth';
 
 export async function POST(req: NextRequest) {
   if (!verifyRequestOrigin(req)) {
@@ -18,26 +19,37 @@ export async function POST(req: NextRequest) {
         ? body.identifier
         : typeof body.email === 'string'
           ? body.email
-          : undefined;
+          : '';
+    const password = typeof body.password === 'string' ? body.password : '';
 
-    const check = await verifySignInPassword(
-      typeof body.password === 'string' ? body.password : undefined,
-      identifier,
-    );
+    const check = await signInWithSupabasePassword(identifier, password);
     if (!check.ok || !check.user) {
       return NextResponse.json(
         {
           error: check.error ?? 'Authentication failed.',
-          requiresPassword: check.requiresPassword,
+          authState: check.authState,
+          authEmail: check.authEmail,
+          missingProfile: check.authState === 'missing_profile',
+          inactiveProfile: check.authState === 'inactive_profile',
+          requiresPassword: true,
+          requiresPasswordReset: check.requiresPasswordReset,
         },
-        { status: 401 },
+        {
+          status:
+            check.authState === 'missing_profile' || check.authState === 'inactive_profile'
+              ? 403
+              : 401,
+        },
       );
     }
 
     const state = await getPublicBuildXState(check.user);
-    const res = NextResponse.json({ signedOut: false, state, user: check.user });
-    attachSessionCookie(res, false, req, { id: check.user.id, role: check.user.role });
-    return res;
+    return NextResponse.json({
+      signedOut: false,
+      authState: 'authenticated',
+      state,
+      user: check.user,
+    });
   } catch {
     return NextResponse.json({ error: 'Invalid sign-in request.' }, { status: 400 });
   }

@@ -17,14 +17,14 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
   if (!canViewOrganization(auth.user, id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
-  const bundle = getOrganizationBundle(id, auth.user);
+  const bundle = await getOrganizationBundle(id, auth.user);
   if (!bundle) {
     return NextResponse.json({ error: 'Organization not found.' }, { status: 404 });
   }
@@ -35,7 +35,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
@@ -48,7 +48,7 @@ export async function POST(
     const res = await createOrSubmitDomain(id, body, auth.user, {
       asDraft: Boolean(body.asDraft),
     });
-    const bundle = getOrganizationBundle(id, auth.user);
+    const bundle = await getOrganizationBundle(id, auth.user);
     return NextResponse.json({ ...res, bundle }, { status: 201 });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to create domain.';
@@ -60,7 +60,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
@@ -92,7 +92,7 @@ export async function PATCH(
       auth.user,
       { asDraft: Boolean(body.asDraft) },
     );
-    const bundle = getOrganizationBundle(id, auth.user);
+    const bundle = await getOrganizationBundle(id, auth.user);
     return NextResponse.json({ ...res, bundle });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to update domain.';

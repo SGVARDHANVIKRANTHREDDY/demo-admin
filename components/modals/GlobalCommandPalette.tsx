@@ -18,28 +18,24 @@ import {
   CommandSeparator,
 } from '@/components/ui/command';
 import { useBuildX } from '@/context/BuildXContext';
+import { getNavigationForRole } from '@/lib/config/navigation';
 
 export function GlobalCommandPalette() {
   const { state, commandPaletteOpen, setCommandPaletteOpen, navigate } = useBuildX();
 
-  const modules = [
-    { id: 'm-dash', label: 'Dashboard', meta: 'Overview & KPIs', path: '/' },
-    { id: 'm-stu', label: 'Students & Accounts', meta: 'Roster & onboarding', path: '/students' },
-    { id: 'm-dep', label: 'Departments & HODs', meta: 'Academic structure', path: '/departments' },
-    { id: 'm-pri', label: 'Principal Accounts', meta: 'Institutional heads', path: '/principals' },
-    { id: 'm-pro', label: 'Project Approvals', meta: 'Submission review queue', path: '/projects' },
-    { id: 'm-rep', label: 'Reports & Analytics', meta: 'Exports & metrics', path: '/reports' },
-    { id: 'm-log', label: 'Audit Logs', meta: 'Approvals, student & admin activity', path: '/logs' },
-    { id: 'm-eml', label: 'Email Management', meta: 'Mailbox, bulk & external file mail', path: '/email' },
-    { id: 'm-tkt', label: 'Ticket Management', meta: 'All tickets, unassigned, project reviews & support', path: '/tickets' },
-    { id: 'm-org', label: 'Organizations', meta: 'GDG, MLSC, AWS, GFG, GitHub clubs & leadership hierarchy', path: '/organizations' },
-    { id: 'm-evt', label: 'Event Management', meta: 'College, branch & association events', path: '/events' },
-    { id: 'm-evt-new', label: 'Create Event', meta: 'Launch or save event draft', path: '/events/new' },
-    { id: 'm-evt-reg', label: 'Event Registrations', meta: 'Registrations & attendance directory', path: '/events/registrations' },
-    { id: 'm-evt-tsk', label: 'Event Team & Tasks', meta: 'Admin task assignments & milestones', path: '/events/tasks' },
-    { id: 'm-evt-crt', label: 'Certificate Management', meta: 'Templates, bulk PDFs, ZIP & verification', path: '/events/certificates' },
-    { id: 'm-set', label: 'Platform Settings', meta: 'General, notifications & security', path: '/settings' },
-  ];
+  const modules = React.useMemo(
+    () =>
+      getNavigationForRole({
+        role: state.currentUser?.role,
+        organizationId: state.currentUser?.organizationId,
+        organizationName: state.currentUser?.organizationName,
+      }).commandItems,
+    [
+      state.currentUser?.role,
+      state.currentUser?.organizationId,
+      state.currentUser?.organizationName,
+    ],
+  );
 
   const handleSelect = (path: string) => {
     setCommandPaletteOpen(false);

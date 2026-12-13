@@ -9,7 +9,7 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string; docId: string }> },
 ) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
   const { id, docId } = await context.params;
   const state = await getPublicBuildXState(auth.user);

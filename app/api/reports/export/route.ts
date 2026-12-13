@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { formatCsv } from '@/lib/analytics';
-import { guardRead } from '@/lib/api-guard';
+import { requireStaffAuth } from '@/lib/api-guard';
 import { getPublicBuildXState } from '@/lib/server-store';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const denied = guardRead(req);
-  if (denied) return denied;
-  const state = await getPublicBuildXState();
+  const auth = await requireStaffAuth(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  const state = await getPublicBuildXState(auth.user);
   const { searchParams } = req.nextUrl;
   const type = searchParams.get('type') ?? 'departments';
   const range = searchParams.get('range') ?? '6m';

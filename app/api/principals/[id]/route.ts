@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validatePrincipalInput } from '@/lib/analytics';
-import { requireStaffAuth } from '@/lib/api-guard';
+import { requireAuth } from '@/lib/api-guard';
 import { canViewAllContactNumbers } from '@/lib/privacy';
 import {
   deletePrincipalRecord,
@@ -13,7 +13,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireStaffAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin'] });
   if (auth.errorResponse) return auth.errorResponse;
   const { id } = await context.params;
 
@@ -38,7 +38,7 @@ export async function PATCH(
     }
 
     if (body.patch) {
-      const current = await getPublicBuildXState();
+      const current = await getPublicBuildXState(auth.user);
       const existing = current.principals.find((p) => p.id === id);
       if (!existing) return NextResponse.json({ error: 'Principal not found.' }, { status: 404 });
 
@@ -76,7 +76,7 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireStaffAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin'] });
   if (auth.errorResponse) return auth.errorResponse;
   const { id } = await context.params;
   const deleted = await deletePrincipalRecord(id);

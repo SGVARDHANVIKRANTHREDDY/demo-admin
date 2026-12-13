@@ -32,7 +32,7 @@ function sampleValueForColumnKey(key: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
   if (!canManageImports(auth.user)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     let fileBase = body.templateName?.trim() || 'buildx-bulk-mail-template';
 
     if (cols.length === 0 && body.templateId) {
-      const tpl = listBulkMailColumnTemplates().find((t) => t.id === body.templateId);
+      const tpl = (await listBulkMailColumnTemplates()).find((t) => t.id === body.templateId);
       if (tpl) {
         cols = tpl.columns;
         fileBase = tpl.name;

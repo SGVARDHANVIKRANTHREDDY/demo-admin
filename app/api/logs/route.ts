@@ -4,16 +4,16 @@ import {
   countAuditLogScopes,
   filterAuditLogs,
 } from '@/lib/analytics';
-import { guardRead } from '@/lib/api-guard';
+import { requireAuth } from '@/lib/api-guard';
 import { getPublicBuildXState } from '@/lib/server-store';
 import type { AuditActionType, AuditLogScope } from '@/types/buildx';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const denied = guardRead(req);
-  if (denied) return denied;
-  const state = await getPublicBuildXState();
+  const auth = await requireAuth(req, { allowedRoles: ['super_admin', 'admin', 'principal'] });
+  if (auth.errorResponse) return auth.errorResponse;
+  const state = await getPublicBuildXState(auth.user);
   const sp = req.nextUrl.searchParams;
 
   const logs = filterAuditLogs(state.auditLogs, {
