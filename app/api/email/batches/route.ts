@@ -6,15 +6,15 @@ import {
   listEmailDispatchBatches,
 } from '@/lib/email-batches';
 import { canManageImports, userHasPermission } from '@/lib/permissions';
-import { INITIAL_BUILDX_STATE } from '@/lib/seedData';
+import { SYSTEM_ROLES } from '@/lib/config/platform';
 import type { EmailAttachmentMeta, ImportMappedRecord } from '@/types/buildx';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req, { allowedRoles: ['super_admin', 'admin'] });
+  const auth = await requireAuth(req, { allowedRoles: ['super_admin', 'admin'] });
   if (auth.errorResponse) return auth.errorResponse;
 
   if (
-    !userHasPermission(INITIAL_BUILDX_STATE.roles, auth.user, 'email:send') &&
+    !userHasPermission(SYSTEM_ROLES, auth.user, 'email:send') &&
     !canManageImports(auth.user)
   ) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -22,21 +22,21 @@ export async function GET(req: NextRequest) {
 
   const batchId = req.nextUrl.searchParams.get('id')?.trim();
   if (batchId) {
-    const found = getEmailDispatchBatchWithItems(batchId);
+    const found = await getEmailDispatchBatchWithItems(batchId);
     if (!found) {
       return NextResponse.json({ error: 'Dispatch batch not found.' }, { status: 404 });
     }
     return NextResponse.json(found);
   }
 
-  return NextResponse.json({ batches: listEmailDispatchBatches(30) });
+  return NextResponse.json({ batches: await listEmailDispatchBatches(30) });
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
+  const auth = await requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
   if (auth.errorResponse) return auth.errorResponse;
 
-  if (!userHasPermission(INITIAL_BUILDX_STATE.roles, auth.user, 'email:send')) {
+  if (!userHasPermission(SYSTEM_ROLES, auth.user, 'email:send')) {
     return NextResponse.json({ error: 'Permission email:send is required.' }, { status: 403 });
   }
 

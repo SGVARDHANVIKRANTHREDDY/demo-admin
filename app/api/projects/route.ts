@@ -8,7 +8,7 @@ import type { ProjectStatus } from '@/types/buildx';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
   const state = await getPublicBuildXState(auth.user);
@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   try {

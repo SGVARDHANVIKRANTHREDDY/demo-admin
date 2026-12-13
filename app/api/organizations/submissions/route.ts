@@ -10,7 +10,7 @@ import type { OrganizationApprovalStatus } from '@/types/buildx';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
   const orgId = req.nextUrl.searchParams.get('organizationId')?.trim() || undefined;
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
     | OrganizationApprovalStatus
     | 'All';
 
-  const submissions = listOrganizationSubmissions(auth.user, {
+  const submissions = await listOrganizationSubmissions(auth.user, {
     organizationId: orgId,
     status,
   });
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   if (!canApproveOrganizationSubmissions(auth.user)) {

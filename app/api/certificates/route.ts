@@ -8,12 +8,18 @@ import {
   type BulkGenerateCertificatesInput,
 } from '@/lib/certificates';
 import { listEventsForUser } from '@/lib/events';
+import {
+  listCertificatesFromSupabase,
+  listCertificateTemplatesFromSupabase,
+} from '@/lib/queries/certificates';
+import { listEventsFromSupabase } from '@/lib/queries/events';
+import { getDataBackendMode } from '@/lib/supabase/env';
 import type { CertificateCategory, ImportMappedRecord } from '@/types/buildx';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
   const eventId = req.nextUrl.searchParams.get('eventId')?.trim() || undefined;
@@ -24,7 +30,7 @@ export async function GET(req: NextRequest) {
       const dept = req.nextUrl.searchParams.get('department')?.trim() || 'ALL';
       const category = req.nextUrl.searchParams.get('category')?.trim() || 'ALL';
       const onlyMissing = req.nextUrl.searchParams.get('onlyMissing') === 'true';
-      const data = getEligibleEventParticipants(eventId, auth.user, {
+      const data = await getEligibleEventParticipants(eventId, auth.user, {
         department: dept,
         certificateCategory: category,
         onlyMissingCertificate: onlyMissing,
@@ -36,9 +42,20 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const certificates = listCertificatesForUser(auth.user, eventId);
-  const templates = listCertificateTemplates();
-  const events = listEventsForUser(auth.user);
+  if (getDataBackendMode() === 'supabase' && !fetchEligible) {
+    const [certificates, templates, events] = await Promise.all([
+      listCertificatesFromSupabase(auth.user, { eventId }),
+      listCertificateTemplatesFromSupabase(),
+      listEventsFromSupabase(auth.user),
+    ]);
+    return NextResponse.json({ certificates, templates, events });
+  }
+
+  const [certificates, templates, events] = await Promise.all([
+    listCertificatesForUser(auth.user, eventId),
+    listCertificateTemplates(),
+    listEventsForUser(auth.user),
+  ]);
 
   return NextResponse.json({
     certificates,
@@ -48,7 +65,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   try {

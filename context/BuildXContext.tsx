@@ -11,7 +11,7 @@ import React, {
 import { usePathname, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { BulkEmailRecipient } from '@/lib/analytics';
-import { INITIAL_BUILDX_STATE } from '@/lib/seedData';
+import { EMPTY_BUILDX_STATE } from '@/lib/config/platform';
 import type {
   AccountStatus,
   BuildXState,
@@ -69,10 +69,13 @@ export interface ToastMessage {
 }
 
 interface ApiStateResponse {
+  ok?: boolean;
   state?: BuildXState;
   error?: string;
   errors?: Record<string, string>;
   signedOut?: boolean;
+  authState?: 'authenticated' | 'signed_out' | 'missing_profile' | 'inactive_profile';
+  authEmail?: string;
   platformName?: string;
   hasCustomPassword?: boolean;
   deliveryNote?: string;
@@ -207,11 +210,14 @@ interface BuildXContextValue {
   setActiveRolePreview: (roleId: RoleId) => Promise<void>;
   resetWorkspaceData: () => Promise<void>;
   isSignedOut: boolean;
+  authSessionState: 'authenticated' | 'signed_out' | 'missing_profile' | 'inactive_profile';
+  pendingAuthEmail?: string;
   signOut: () => Promise<void>;
   resumeSession: (
     password?: string,
     identifier?: string,
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; error?: string; authState?: string; authEmail?: string }>;
+  requestPasswordReset: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
   changePassword: (newPassword: string, confirmPassword: string) => Promise<boolean>;
 }
 
@@ -225,17 +231,25 @@ function normalizeRoute(pathname: string | null): string {
 export function BuildXProvider({
   initialState,
   initialSignedOut = false,
+  initialAuthState,
+  initialAuthEmail,
   children,
 }: {
   initialState?: BuildXState;
   initialSignedOut?: boolean;
+  initialAuthState?: 'authenticated' | 'signed_out' | 'missing_profile' | 'inactive_profile';
+  initialAuthEmail?: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const route = normalizeRoute(pathname);
-  const [state, setState] = useState<BuildXState>(initialState ?? INITIAL_BUILDX_STATE);
+  const [state, setState] = useState<BuildXState>(initialState ?? EMPTY_BUILDX_STATE);
   const [isSignedOut, setIsSignedOut] = useState<boolean>(initialSignedOut);
+  const [authSessionState, setAuthSessionState] = useState<
+    'authenticated' | 'signed_out' | 'missing_profile' | 'inactive_profile'
+  >(initialAuthState ?? (initialSignedOut ? 'signed_out' : 'authenticated'));
+  const [pendingAuthEmail, setPendingAuthEmail] = useState<string | undefined>(initialAuthEmail);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [docsModalOpen, setDocsModalOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -310,10 +324,14 @@ export function BuildXProvider({
       const data = (await res.json()) as ApiStateResponse;
       if (data.signedOut) {
         setIsSignedOut(true);
+        setAuthSessionState(data.authState ?? 'signed_out');
+        setPendingAuthEmail(data.authEmail);
         return;
       }
       if (data.state) {
         setIsSignedOut(false);
+        setAuthSessionState('authenticated');
+        setPendingAuthEmail(undefined);
         setState(data.state);
       }
     } catch {
@@ -689,10 +707,15 @@ export function BuildXProvider({
     async (config: PlatformSettings['email']) => {
       const data = await mutateApi('/api/email/test', 'POST', config);
       if (!data) return false;
+      const ok = Boolean(data.ok);
       const toastText =
-        typeof data.message === 'string' ? data.message : 'Test email dispatched.';
-      showToast(toastText, 'info');
-      return true;
+        typeof data.message === 'string'
+          ? data.message
+          : ok
+            ? 'Live SMTP connection verified.'
+            : 'SMTP verification failed.';
+      showToast(toastText, ok ? 'success' : 'error');
+      return ok;
     },
     [mutateApi, showToast],
   );
@@ -861,18 +884,24 @@ export function BuildXProvider({
   }, [mutateApi, showToast]);
 
   const signOut = useCallback(async () => {
-    const data = await mutateApi('/api/auth/signout', 'POST', {});
-    if (data) {
-      setIsSignedOut(true);
-      showToast('Signed out successfully.', 'info');
+    try {
+      const res = await fetch('/api/auth/signout', { method: 'POST', body: '{}' });
+      if (res.ok) {
+        setIsSignedOut(true);
+        setAuthSessionState('signed_out');
+        setPendingAuthEmail(undefined);
+        showToast('Signed out successfully.', 'info');
+      }
+    } catch {
+      showToast('Unable to sign out right now.', 'error');
     }
-  }, [mutateApi, showToast]);
+  }, [showToast]);
 
   const resumeSession = useCallback(
     async (
       password?: string,
       identifier?: string,
-    ): Promise<{ ok: boolean; error?: string }> => {
+    ): Promise<{ ok: boolean; error?: string; authState?: string; authEmail?: string }> => {
       try {
         const res = await fetch('/api/auth/signin', {
           method: 'POST',
@@ -882,16 +911,22 @@ export function BuildXProvider({
         const data = (await res.json()) as ApiStateResponse;
         if (!res.ok) {
           const err = data.error ?? 'Sign in failed.';
+          if (data.authState) {
+            setAuthSessionState(data.authState);
+            setPendingAuthEmail(data.authEmail);
+          }
           showToast(err, 'error');
-          return { ok: false, error: err };
+          return { ok: false, error: err, authState: data.authState, authEmail: data.authEmail };
         }
         if (data.state) {
           setState(data.state);
         }
         setIsSignedOut(false);
+        setAuthSessionState('authenticated');
+        setPendingAuthEmail(undefined);
         const signedInName = data.user?.name ?? data.state?.currentUser?.name ?? 'User';
         showToast(`Signed in as ${signedInName}.`);
-        return { ok: true };
+        return { ok: true, authState: 'authenticated' };
       } catch {
         const err = 'Unable to sign in right now.';
         showToast(err, 'error');
@@ -899,6 +934,26 @@ export function BuildXProvider({
       }
     },
     [showToast],
+  );
+
+  const requestPasswordReset = useCallback(
+    async (email: string): Promise<{ ok: boolean; message?: string; error?: string }> => {
+      try {
+        const res = await fetch('/api/auth/password-reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        });
+        const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+        if (!res.ok) {
+          return { ok: false, error: data.error ?? 'Unable to send password reset email.' };
+        }
+        return { ok: true, message: data.message };
+      } catch {
+        return { ok: false, error: 'Network error while requesting password reset.' };
+      }
+    },
+    [],
   );
 
   const changePassword = useCallback(
@@ -962,8 +1017,11 @@ export function BuildXProvider({
       setActiveRolePreview,
       resetWorkspaceData,
       isSignedOut,
+      authSessionState,
+      pendingAuthEmail,
       signOut,
       resumeSession,
+      requestPasswordReset,
       changePassword,
     }),
     [
@@ -1009,8 +1067,11 @@ export function BuildXProvider({
       setActiveRolePreview,
       resetWorkspaceData,
       isSignedOut,
+      authSessionState,
+      pendingAuthEmail,
       signOut,
       resumeSession,
+      requestPasswordReset,
       changePassword,
     ],
   );

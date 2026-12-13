@@ -3,7 +3,7 @@ import { requireAuth } from '@/lib/api-guard';
 import { sendCertificatesByIds } from '@/lib/certificates';
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   try {

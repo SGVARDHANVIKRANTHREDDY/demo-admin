@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { filterStudents, validateStudentInput } from '@/lib/analytics';
-import { requireStaffAuth } from '@/lib/api-guard';
+import { requireAuth, requireStaffAuth } from '@/lib/api-guard';
 import { sanitizeStudentForViewer } from '@/lib/privacy';
 import { createStudentRecord, getPublicBuildXState } from '@/lib/server-store';
 import type { AccountStatus } from '@/types/buildx';
@@ -8,7 +8,7 @@ import type { AccountStatus } from '@/types/buildx';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireStaffAuth(req);
+  const auth = await requireStaffAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
   const state = await getPublicBuildXState(auth.user);
   const { searchParams } = req.nextUrl;
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireStaffAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
   if (auth.errorResponse) return auth.errorResponse;
   try {
     const body = (await req.json()) as {

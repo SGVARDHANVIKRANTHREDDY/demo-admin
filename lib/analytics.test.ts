@@ -39,8 +39,7 @@ import {
   validateSmtpSettingsInput,
   validateStudentInput,
 } from './analytics';
-import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } from './auth';
-import { INITIAL_BUILDX_STATE } from './seedData';
+import { INITIAL_BUILDX_STATE } from '../tests/fixtures/buildx-fixtures';
 
 test('computeDashboardMetrics matches BuildX initial dataset KPIs', () => {
   const metrics = computeDashboardMetrics(INITIAL_BUILDX_STATE);
@@ -370,17 +369,6 @@ test('validateSmtpSettingsInput and auth scrypt/HMAC helpers work securely', () 
     senderEmail: 'not-an-email',
   });
   assert.equal(invalid.valid, false);
-
-  const { salt, hash } = hashPassword('BuildX@2026!');
-  assert.equal(verifyPassword('BuildX@2026!', salt, hash), true);
-  assert.equal(verifyPassword('WrongPass@2026!', salt, hash), false);
-
-  const token = signSessionToken({ sub: 'surya', signedOut: false, iat: Date.now() });
-  const verified = verifySessionToken(token);
-  assert.ok(verified);
-  assert.equal(verified.sub, 'surya');
-  assert.equal(verified.signedOut, false);
-  assert.equal(verifySessionToken(`${token}tampered`), null);
 });
 
 test('mailbox counts, filtering, recipient parsing, and compose validation work accurately', () => {

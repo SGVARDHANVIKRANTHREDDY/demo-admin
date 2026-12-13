@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import {
+  ArrowLeft,
   Bell,
   BookOpen,
   Check,
@@ -18,6 +20,8 @@ import {
   Ticket,
   UserRoundCheck,
 } from 'lucide-react';
+import { NAV_ICON_COMPONENTS } from '@/components/layout/nav-icons';
+import { getNavigationForRole } from '@/lib/config/navigation';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -79,6 +83,9 @@ export function TopBar() {
   } = useBuildX();
 
   const [notifOpen, setNotifOpen] = useState(false);
+  const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
+  const [desktopMenuPinned, setDesktopMenuPinned] = useState(false);
+  const menuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [switchModalOpen, setSwitchModalOpen] = useState(false);
   const [accounts, setAccounts] = useState<UserAccount[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState('');
@@ -101,11 +108,63 @@ export function TopBar() {
       .catch(() => undefined);
   }, [switchModalOpen, selectedAccountId]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDesktopMenuOpen(false);
+        setDesktopMenuPinned(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (menuCloseTimerRef.current) clearTimeout(menuCloseTimerRef.current);
+    };
+  }, []);
+
+  const navGroups = useMemo(() => {
+    const activeRole = state.currentUser?.role ?? state.activeRolePreview ?? 'super_admin';
+    const roleDef = state.roles.find((r) => r.id === activeRole);
+    return getNavigationForRole({
+      role: activeRole,
+      permissions: roleDef?.permissions,
+      organizationId: state.currentUser?.organizationId,
+      organizationName: state.currentUser?.organizationName,
+    });
+  }, [
+    state.currentUser?.role,
+    state.activeRolePreview,
+    state.roles,
+    state.currentUser?.organizationId,
+    state.currentUser?.organizationName,
+  ]);
+
+  const openDesktopMenuFromHover = () => {
+    if (menuCloseTimerRef.current) {
+      clearTimeout(menuCloseTimerRef.current);
+      menuCloseTimerRef.current = null;
+    }
+    setDesktopMenuOpen(true);
+  };
+
+  const scheduleDesktopMenuClose = () => {
+    if (desktopMenuPinned) return;
+    if (menuCloseTimerRef.current) clearTimeout(menuCloseTimerRef.current);
+    menuCloseTimerRef.current = setTimeout(() => {
+      setDesktopMenuOpen(false);
+    }, 180);
+  };
+
+  const closeAllMenus = () => {
+    setDesktopMenuOpen(false);
+    setDesktopMenuPinned(false);
+    setMobileNavOpen(false);
+  };
+
   const currentUser = state.currentUser;
-  const userName = currentUser?.name ?? 'Surya';
+  const userName = currentUser?.name ?? 'Signed Out';
   const userEmail =
-    currentUser?.email ??
-    `surya@${state.settings.general.platformName.toLowerCase()}.edu`;
+    currentUser?.email ?? state.settings.general.supportEmail;
   const realRoleName =
     state.roles.find((r) => r.id === (currentUser?.role ?? 'super_admin'))?.name ??
     'Super Admin';
@@ -183,18 +242,126 @@ export function TopBar() {
     <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
       {/* Primary Bar */}
       <div className="flex min-h-[70px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        {/* Left Role Console + Mobile Menu */}
-        <div className="flex min-w-0 items-center gap-3">
+        {/* Left Role Console + Menu Toggle (Desktop Click/Hover + Mobile Drawer) */}
+        <div
+          className="relative flex min-w-0 items-center gap-3"
+          onMouseEnter={openDesktopMenuFromHover}
+          onMouseLeave={scheduleDesktopMenuClose}
+        >
           <Button
             type="button"
             variant="outline"
             size="icon"
-            onClick={() => setMobileNavOpen(true)}
-            aria-label="Open navigation menu"
-            className="h-9 w-9 shrink-0 rounded-xl lg:hidden"
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                setMobileNavOpen((prev) => !prev);
+                return;
+              }
+              setDesktopMenuOpen((prev) => {
+                const next = !prev;
+                setDesktopMenuPinned(next);
+                return next;
+              });
+            }}
+            aria-expanded={desktopMenuOpen}
+            aria-controls="topbar-quick-nav-menu"
+            aria-label="Toggle navigation menu"
+            className="h-9 w-9 shrink-0 rounded-xl border-slate-200 text-slate-700 hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-700 cursor-pointer"
           >
             <Menu className="h-5 w-5" />
           </Button>
+          {desktopMenuOpen && (
+            <div
+              id="topbar-quick-nav-menu"
+              role="region"
+              aria-label="Admin Portal Navigation Menu"
+              className="absolute top-[calc(100%+10px)] left-0 z-50 hidden w-[340px] rounded-2xl border border-slate-200/90 bg-white p-3 shadow-xl lg:block"
+            >
+              <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900">
+                    {realRoleName} Navigation
+                  </p>
+                  <p className="truncate text-[11px] text-slate-500">
+                    Jump across workspace &amp; administration modules
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeAllMenus}
+                  aria-label="Back and close navigation menu"
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Close</span>
+                </button>
+              </div>
+              <div className="max-h-[70vh] space-y-3 overflow-y-auto pr-0.5">
+                <div>
+                  <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Workspace
+                  </p>
+                  <ul className="space-y-0.5">
+                    {navGroups.workspace.map((item) => {
+                      const Icon = NAV_ICON_COMPONENTS[item.icon];
+                      const active =
+                        item.path === '/'
+                          ? route === '/'
+                          : route === item.path || route.startsWith(`${item.path}/`);
+                      return (
+                        <li key={item.id}>
+                          <Link
+                            href={item.path}
+                            onClick={closeAllMenus}
+                            aria-current={active ? 'page' : undefined}
+                            className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-colors ${
+                              active
+                                ? 'bg-[#e6f0ff] font-semibold text-[#1d4ed8]'
+                                : 'font-medium text-slate-700 hover:bg-blue-50/70 hover:text-slate-900'
+                            }`}
+                          >
+                            <Icon className="h-4 w-4 shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+                {navGroups.administration.length > 0 && (
+                  <div>
+                    <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Administration
+                    </p>
+                    <ul className="space-y-0.5">
+                      {navGroups.administration.map((item) => {
+                        const Icon = NAV_ICON_COMPONENTS[item.icon];
+                        const active =
+                          route === item.path || route.startsWith(`${item.path}/`);
+                        return (
+                          <li key={item.id}>
+                            <Link
+                              href={item.path}
+                              onClick={closeAllMenus}
+                              aria-current={active ? 'page' : undefined}
+                              className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-colors ${
+                                active
+                                  ? 'bg-[#e6f0ff] font-semibold text-[#1d4ed8]'
+                                  : 'font-medium text-slate-700 hover:bg-blue-50/70 hover:text-slate-900'
+                              }`}
+                            >
+                              <Icon className="h-4 w-4 shrink-0" />
+                              <span className="truncate">{item.label}</span>
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
           <Image
             src="/assets/brand_buildx_x_mark.png"
             alt={state.settings.general.platformName}

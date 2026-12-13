@@ -13,7 +13,7 @@ import {
 import type { EmailAttachmentMeta } from '@/types/buildx';
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   const savedIds: string[] = [];
@@ -70,6 +70,7 @@ export async function POST(req: NextRequest) {
         fileName: file.name || 'attachment',
         mimeType: file.type || 'application/octet-stream',
         buffer,
+        uploadedById: auth.user.id,
       });
       savedIds.push(meta.id);
       attachments.push(meta);

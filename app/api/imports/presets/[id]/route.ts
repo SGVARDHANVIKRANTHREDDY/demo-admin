@@ -15,7 +15,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
   if (!canManageImports(auth.user)) {
     return NextResponse.json({ error: 'Insufficient permissions.' }, { status: 403 });
@@ -30,7 +30,7 @@ export async function PATCH(
       mappings?: ImportColumnMappingItem[];
       customFields?: ImportDestinationField[];
     };
-    const updated = updateImportMappingPreset(id, body);
+    const updated = await updateImportMappingPreset(id, body);
     if (!updated) {
       return NextResponse.json({ error: 'Mapping preset not found.' }, { status: 404 });
     }
@@ -44,14 +44,14 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
   if (!canManageImports(auth.user)) {
     return NextResponse.json({ error: 'Insufficient permissions.' }, { status: 403 });
   }
 
   const { id } = await context.params;
-  const deleted = deleteImportMappingPreset(id);
+  const deleted = await deleteImportMappingPreset(id);
   if (!deleted) {
     return NextResponse.json({ error: 'Mapping preset not found.' }, { status: 404 });
   }

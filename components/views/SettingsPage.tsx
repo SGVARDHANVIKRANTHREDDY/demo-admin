@@ -511,14 +511,14 @@ function EmailIntegrationCard({
           <div className="rounded-xl border border-blue-200/80 bg-[#eef5ff] p-3.5">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-900">
-                SQLite Persistent Store
+                Supabase PostgreSQL &amp; Storage
               </span>
               <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-[#1d4ed8]">
                 Connected
               </span>
             </div>
             <p className="mt-1 text-slate-600">
-              Persists tickets, messages, attachments, project state, and audit logs.
+              Persists institutional records, tickets, messages, private attachments, and audit trails in Supabase.
             </p>
           </div>
         </CardContent>

@@ -6,13 +6,15 @@ import { listEventRegistrations, listEventTasksForUser, listEventsForUser } from
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req, { allowedRoles: ['super_admin', 'admin'] });
+  const auth = await requireAuth(req, { allowedRoles: ['super_admin', 'admin'] });
   if (auth.errorResponse) return auth.errorResponse;
 
-  const tasks = listEventTasksForUser(auth.user);
-  const events = listEventsForUser(auth.user);
-  const registrations = listEventRegistrations(undefined, auth.user);
-  const assignableAdmins = listActiveAssignees();
+  const [tasks, events, registrations, assignableAdmins] = await Promise.all([
+    listEventTasksForUser(auth.user),
+    listEventsForUser(auth.user),
+    listEventRegistrations(undefined, auth.user),
+    listActiveAssignees(),
+  ]);
 
   return NextResponse.json({
     tasks,

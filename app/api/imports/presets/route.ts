@@ -16,19 +16,19 @@ import type {
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
   if (!canManageImports(auth.user)) {
     return NextResponse.json({ error: 'Insufficient permissions.' }, { status: 403 });
   }
 
   const scopeParam = req.nextUrl.searchParams.get('scope') as ImportPresetScope | null;
-  const presets = listImportMappingPresets(scopeParam ?? undefined);
+  const presets = await listImportMappingPresets(scopeParam ?? undefined);
   return NextResponse.json({ presets });
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
   if (!canManageImports(auth.user)) {
     return NextResponse.json({ error: 'Insufficient permissions.' }, { status: 403 });
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
       if (!body.fileName || !body.worksheetName || !body.summary) {
         return NextResponse.json({ error: 'Missing import job metadata.' }, { status: 400 });
       }
-      const jobId = recordImportJobInDb(auth.user, {
+      const jobId = await recordImportJobInDb(auth.user, {
         scope: body.scope ?? 'shared',
         fileName: body.fileName,
         worksheetName: body.worksheetName,
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Configure at least one mapped column before saving.' }, { status: 400 });
     }
 
-    const preset = createImportMappingPreset(auth.user, {
+    const preset = await createImportMappingPreset(auth.user, {
       name,
       scope: body.scope ?? 'shared',
       description: body.description,

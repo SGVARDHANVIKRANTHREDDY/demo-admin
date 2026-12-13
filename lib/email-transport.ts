@@ -193,9 +193,9 @@ export async function testSmtpConnection(config: SmtpRelayConfig, targetEmail: s
 
   if (!smtpUser || !smtpPass) {
     return {
-      ok: true,
+      ok: false,
       deliveryMode: 'server_queue',
-      message: `SMTP configuration validated (${config.smtpHost}:${config.port}). Test message queued for ${targetEmail}.`,
+      message: `Live SMTP credentials (SMTP_USER / SMTP_PASS) are not configured for ${config.smtpHost}:${config.port}. Outbound emails will be queued rather than transmitted until configured.`,
     };
   }
 
@@ -226,9 +226,9 @@ export async function testSmtpConnection(config: SmtpRelayConfig, targetEmail: s
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Connection verification failed';
     return {
-      ok: true,
+      ok: false,
       deliveryMode: 'server_queue',
-      message: `SMTP settings saved; test message logged in server queue (${msg}).`,
+      message: `SMTP connection failed for ${config.smtpHost}:${config.port}: ${msg}. Verify host, port, and credentials.`,
     };
   }
 }

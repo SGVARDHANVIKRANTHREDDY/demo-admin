@@ -19,11 +19,11 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req);
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
-  const event = getEventById(id);
+  const event = await getEventById(id);
   if (!event) {
     return NextResponse.json({ error: 'Event not found.' }, { status: 404 });
   }
@@ -31,7 +31,7 @@ export async function GET(
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  const regs = listEventRegistrations(id, auth.user);
+  const regs = await listEventRegistrations(id, auth.user);
   const headers = [
     'Registration Ref',
     'Roll Number',
@@ -72,7 +72,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true });
+  const auth = await requireAuth(req, { requireOrigin: true });
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;

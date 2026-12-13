@@ -13,11 +13,11 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { allowedRoles: ['super_admin', 'admin'] });
+  const auth = await requireAuth(req, { allowedRoles: ['super_admin', 'admin'] });
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
-  const tasks = listEventTasksForUser(auth.user, id);
+  const tasks = await listEventTasksForUser(auth.user, id);
   return NextResponse.json({ tasks });
 }
 
@@ -25,7 +25,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
+  const auth = await requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
@@ -62,7 +62,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
+  const auth = await requireAuth(req, { requireOrigin: true, allowedRoles: ['super_admin', 'admin'] });
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;

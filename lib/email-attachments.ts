@@ -1,7 +1,6 @@
+import 'server-only';
+
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import {
   EMAIL_ATTACHMENT_MAX_COUNT,
   EMAIL_ATTACHMENT_MAX_FILE_BYTES,
@@ -9,27 +8,17 @@ import {
   sanitizeAttachmentFileName,
   validateAttachmentMetadata,
 } from '@/lib/analytics';
+import {
+  deleteSupabaseStoredFile,
+  downloadSupabaseStoredFilePayload,
+  readSupabaseStoredFileMeta,
+  SUPABASE_MEDIA_BUCKET,
+  SUPABASE_PRIVATE_BUCKET,
+  uploadObjectToSupabaseStorage,
+} from '@/lib/supabase/storage';
 import type { EmailAttachmentMeta } from '@/types/buildx';
 
 const SAFE_ATTACHMENT_ID_REGEX = /^[a-zA-Z0-9_-]{6,80}$/;
-
-function getAttachmentsBaseDir(): string {
-  const dataDir = process.env.BUILDX_DATA_DIR
-    ? path.resolve(process.env.BUILDX_DATA_DIR)
-    : process.env.NODE_ENV === 'production'
-      ? path.join(os.tmpdir(), 'buildx-admin-console')
-      : path.resolve(process.cwd(), 'data');
-  return path.resolve(dataDir, 'attachments');
-}
-
-function resolveContainedPath(baseDir: string, fileName: string): string | null {
-  const resolvedBase = path.resolve(baseDir);
-  const resolvedTarget = path.resolve(resolvedBase, fileName);
-  if (!resolvedTarget.startsWith(resolvedBase + path.sep)) {
-    return null;
-  }
-  return resolvedTarget;
-}
 
 export function isValidAttachmentId(id: string): boolean {
   return SAFE_ATTACHMENT_ID_REGEX.test(id);
@@ -44,6 +33,8 @@ export async function saveUploadedAttachmentOnServer(input: {
   fileName: string;
   mimeType: string;
   buffer: Buffer;
+  entityId?: string;
+  uploadedById?: string;
 }): Promise<EmailAttachmentMeta> {
   const cleanName = sanitizeAttachmentFileName(input.fileName);
   const check = validateAttachmentMetadata({
@@ -54,77 +45,44 @@ export async function saveUploadedAttachmentOnServer(input: {
     throw new Error(check.error ?? 'Invalid email attachment.');
   }
 
-  const baseDir = getAttachmentsBaseDir();
-  await fs.mkdir(baseDir, { recursive: true });
-
   const id = `att-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
-  const binPath = resolveContainedPath(baseDir, `${id}.bin`);
-  const metaPath = resolveContainedPath(baseDir, `${id}.meta.json`);
-  if (!binPath || !metaPath) {
-    throw new Error('Failed to resolve attachment storage path.');
-  }
+  const mimeType = input.mimeType?.trim() || 'application/octet-stream';
 
-  const meta: EmailAttachmentMeta = {
+  return uploadObjectToSupabaseStorage({
     id,
+    bucket: SUPABASE_PRIVATE_BUCKET,
+    assetKind: 'attachment',
     fileName: cleanName,
-    mimeType: input.mimeType?.trim() || 'application/octet-stream',
-    sizeBytes: input.buffer.byteLength,
-  };
-
-  await fs.writeFile(binPath, input.buffer);
-  await fs.writeFile(metaPath, JSON.stringify(meta, null, 2), 'utf8');
-  return meta;
+    mimeType,
+    buffer: input.buffer,
+    visibility: 'private',
+    entityId: input.entityId,
+    uploadedById: input.uploadedById,
+  });
 }
 
 export async function readStoredAttachmentMeta(
   id: string,
 ): Promise<EmailAttachmentMeta | null> {
   if (!isValidAttachmentId(id)) return null;
-  const baseDir = getAttachmentsBaseDir();
-  const metaPath = resolveContainedPath(baseDir, `${id}.meta.json`);
-  const binPath = resolveContainedPath(baseDir, `${id}.bin`);
-  if (!metaPath || !binPath) return null;
-
-  try {
-    const [rawMeta, stat] = await Promise.all([
-      fs.readFile(metaPath, 'utf8'),
-      fs.stat(binPath),
-    ]);
-    const parsed = JSON.parse(rawMeta) as Partial<EmailAttachmentMeta>;
-    if (!parsed || parsed.id !== id || typeof parsed.fileName !== 'string') {
-      return null;
-    }
-    return {
-      id,
-      fileName: sanitizeAttachmentFileName(parsed.fileName),
-      mimeType:
-        typeof parsed.mimeType === 'string' && parsed.mimeType.trim()
-          ? parsed.mimeType.trim()
-          : 'application/octet-stream',
-      sizeBytes: stat.size,
-    };
-  } catch {
-    return null;
-  }
+  const found = await readSupabaseStoredFileMeta(id);
+  if (!found) return null;
+  return {
+    id: found.id,
+    fileName: found.fileName,
+    mimeType: found.mimeType,
+    sizeBytes: found.sizeBytes,
+  };
 }
 
 export async function readStoredAttachmentPayload(
   id: string,
 ): Promise<StoredAttachmentPayload | null> {
   if (!isValidAttachmentId(id)) return null;
-  const baseDir = getAttachmentsBaseDir();
-  const binPath = resolveContainedPath(baseDir, `${id}.bin`);
-  if (!binPath) return null;
-
-  const meta = await readStoredAttachmentMeta(id);
-  if (!meta) return null;
-
-  try {
-    const buffer = await fs.readFile(binPath);
-    return { meta, buffer };
-  } catch {
-    return null;
-  }
+  return downloadSupabaseStoredFilePayload(id, {
+    allowedBuckets: [SUPABASE_PRIVATE_BUCKET],
+    allowedAssetKinds: ['attachment', 'cert_pdf'],
+  });
 }
 
 export async function resolveVerifiedAttachmentsOnServer(
@@ -200,16 +158,7 @@ export async function loadAttachmentPayloadsForRelay(
 
 export async function deleteStoredAttachmentIfUnused(id: string): Promise<boolean> {
   if (!isValidAttachmentId(id)) return false;
-  const baseDir = getAttachmentsBaseDir();
-  const binPath = resolveContainedPath(baseDir, `${id}.bin`);
-  const metaPath = resolveContainedPath(baseDir, `${id}.meta.json`);
-  if (!binPath || !metaPath) return false;
-
-  await Promise.all([
-    fs.unlink(binPath).catch(() => undefined),
-    fs.unlink(metaPath).catch(() => undefined),
-  ]);
-  return true;
+  return deleteSupabaseStoredFile(id);
 }
 
 const MAX_MEDIA_ASSET_BYTES = 12 * 1024 * 1024;
@@ -222,21 +171,15 @@ const ALLOWED_MEDIA_MIME: Record<string, string> = {
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
-function getPrivateMediaBaseDir(): string {
-  const dataDir = process.env.BUILDX_DATA_DIR
-    ? path.resolve(process.env.BUILDX_DATA_DIR)
-    : process.env.NODE_ENV === 'production'
-      ? path.join(os.tmpdir(), 'buildx-admin-console')
-      : path.resolve(process.cwd(), 'data');
-  return path.resolve(dataDir, 'media-assets');
-}
-
 export async function savePrivateMediaAsset(input: {
   fileName: string;
   mimeType: string;
   buffer: Buffer;
   allowPdf?: boolean;
   allowPptx?: boolean;
+  assetKind?: 'org_banner' | 'event_poster' | 'cert_background' | 'media_asset';
+  entityId?: string;
+  uploadedById?: string;
 }): Promise<EmailAttachmentMeta> {
   const cleanName = sanitizeAttachmentFileName(input.fileName);
   const ext = cleanName.split('.').pop()?.toLowerCase() ?? '';
@@ -253,7 +196,6 @@ export async function savePrivateMediaAsset(input: {
     throw new Error('File must be between 1 byte and 12 MB.');
   }
 
-  // Basic magic byte verification
   if (ext === 'png') {
     const isPng = input.buffer.length >= 8 && input.buffer.readUInt32BE(0) === 0x89504e47;
     if (!isPng) throw new Error('Uploaded file is not a valid PNG image.');
@@ -268,54 +210,31 @@ export async function savePrivateMediaAsset(input: {
     if (!isZip) throw new Error('Uploaded file is not a valid PowerPoint (.pptx) archive.');
   }
 
-  const baseDir = getPrivateMediaBaseDir();
-  await fs.mkdir(baseDir, { recursive: true });
-
   const id = `med-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
-  const binPath = resolveContainedPath(baseDir, `${id}.bin`);
-  const metaPath = resolveContainedPath(baseDir, `${id}.meta.json`);
-  if (!binPath || !metaPath) {
-    throw new Error('Failed to resolve private media storage path.');
-  }
+  const isCertAsset = Boolean(
+    input.allowPdf || input.allowPptx || input.assetKind === 'cert_background',
+  );
 
-  const meta: EmailAttachmentMeta = {
+  return uploadObjectToSupabaseStorage({
     id,
+    bucket: isCertAsset ? SUPABASE_PRIVATE_BUCKET : SUPABASE_MEDIA_BUCKET,
+    assetKind: input.assetKind ?? (isCertAsset ? 'cert_background' : 'media_asset'),
     fileName: cleanName,
     mimeType: ALLOWED_MEDIA_MIME[ext],
-    sizeBytes: input.buffer.byteLength,
-  };
-
-  await fs.writeFile(binPath, input.buffer);
-  await fs.writeFile(metaPath, JSON.stringify(meta, null, 2), 'utf8');
-  return meta;
+    buffer: input.buffer,
+    visibility: isCertAsset ? 'private' : 'public',
+    entityId: input.entityId,
+    uploadedById: input.uploadedById,
+  });
 }
 
-export async function readPrivateMediaAsset(id: string): Promise<StoredAttachmentPayload | null> {
+export async function readPrivateMediaAsset(
+  id: string,
+  options?: {
+    allowedBuckets?: Array<'buildx-media' | 'buildx-private'>;
+    allowedAssetKinds?: Array<'org_banner' | 'event_poster' | 'cert_background' | 'media_asset'>;
+  },
+): Promise<StoredAttachmentPayload | null> {
   if (!isValidAttachmentId(id)) return null;
-  const baseDir = getPrivateMediaBaseDir();
-  const binPath = resolveContainedPath(baseDir, `${id}.bin`);
-  const metaPath = resolveContainedPath(baseDir, `${id}.meta.json`);
-  if (!binPath || !metaPath) return null;
-
-  try {
-    const [rawMeta, buffer] = await Promise.all([
-      fs.readFile(metaPath, 'utf8'),
-      fs.readFile(binPath),
-    ]);
-    const parsed = JSON.parse(rawMeta) as Partial<EmailAttachmentMeta>;
-    if (!parsed || parsed.id !== id || typeof parsed.fileName !== 'string') {
-      return null;
-    }
-    return {
-      meta: {
-        id,
-        fileName: sanitizeAttachmentFileName(parsed.fileName),
-        mimeType: parsed.mimeType ?? 'application/octet-stream',
-        sizeBytes: buffer.byteLength,
-      },
-      buffer,
-    };
-  } catch {
-    return null;
-  }
+  return downloadSupabaseStoredFilePayload(id, options);
 }

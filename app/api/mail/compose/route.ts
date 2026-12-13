@@ -9,7 +9,7 @@ import {
 import type { EmailAttachmentMeta, MailRecipientRef } from '@/types/buildx';
 
 export async function POST(req: NextRequest) {
-  const denied = guardMutation(req);
+  const denied = await guardMutation(req);
   if (denied) return denied;
 
   try {
