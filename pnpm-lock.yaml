@@ -11,6 +11,9 @@ importers:
       '@next/env':
         specifier: 16.5.0
         version: 16.5.0
+      next:
+        specifier: ^16.5.0
+        version: 16.5.1(@babel/core@7.29.19)(@types/node@22.20.8)(react-dom@19.2.1(react@19.2.1))(react@19.2.1)
       prettier:
         specifier: 3.10.2
         version: 3.10.2
